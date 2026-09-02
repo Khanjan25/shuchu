@@ -8,10 +8,10 @@ from datetime import date, datetime, time as datetime_time, timedelta
 from pathlib import Path
 from typing import Any
 
-from .timeutil import local_context, parse_utc, utc_iso
+from .timeutil import local_context, local_day_bounds, parse_utc, utc_iso
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 CORE_TASKS = ("Job Apps", "LeetCode", "ARENA", "Codex")
 CORE_TASK_COLORS = {
     "Job Apps": "#ff6f7e",
@@ -127,6 +127,11 @@ class FocusDatabase:
                 previous_note TEXT NOT NULL, previous_focus_rating INTEGER,
                 previous_difficulty_rating INTEGER, revised_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS history_revisions(
+                id INTEGER PRIMARY KEY, entity_type TEXT NOT NULL,
+                entity_id INTEGER NOT NULL, before_json TEXT NOT NULL,
+                after_json TEXT NOT NULL, revised_at TEXT NOT NULL
+            );
             """
         )
         row = self.conn.execute("SELECT version FROM schema_meta LIMIT 1").fetchone()
@@ -134,9 +139,11 @@ class FocusDatabase:
             self.conn.execute("INSERT INTO schema_meta(version) VALUES (?)", (SCHEMA_VERSION,))
         elif row[0] > SCHEMA_VERSION:
             raise RuntimeError("This database was created by a newer Focus Timer version.")
-        elif row[0] < 2:
-            self.conn.execute("ALTER TABLE tasks ADD COLUMN color TEXT NOT NULL DEFAULT '#53a7ff'")
-            self.conn.execute("UPDATE schema_meta SET version=2")
+        else:
+            if row[0] < 2:
+                self.conn.execute("ALTER TABLE tasks ADD COLUMN color TEXT NOT NULL DEFAULT '#53a7ff'")
+            if row[0] < SCHEMA_VERSION:
+                self.conn.execute("UPDATE schema_meta SET version=?", (SCHEMA_VERSION,))
         now = utc_iso()
         for name in CORE_TASKS:
             self.conn.execute(
@@ -517,7 +524,20 @@ class FocusDatabase:
             parts = next_parts
         return parts
 
-    def session_history(self, task_id: int | None = None) -> list[dict[str, Any]]:
+    def history_dates(self) -> list[str]:
+        dates = {datetime.now().astimezone().date().isoformat()}
+        now = parse_utc(utc_iso())
+        for row in self.conn.execute("SELECT started_at,COALESCE(ended_at,?) ended_at FROM tracking_sessions", (utc_iso(now),)):
+            cursor = parse_utc(row["started_at"]).astimezone().date()
+            end = parse_utc(row["ended_at"]).astimezone().date()
+            while cursor <= end:
+                dates.add(cursor.isoformat())
+                cursor += timedelta(days=1)
+        return sorted(dates, reverse=True)
+
+    def session_history(
+        self, task_id: int | None = None, local_date: str | None = None,
+    ) -> list[dict[str, Any]]:
         """Return one human-facing row per tracking session.
 
         Check-ins and task wrap-ups remain normalized in SQLite for analysis,
@@ -525,6 +545,10 @@ class FocusDatabase:
         """
         query = "SELECT * FROM tracking_sessions ss WHERE 1=1"
         args: list[Any] = []
+        if local_date:
+            day_start, day_end = local_day_bounds(local_date)
+            query += " AND ss.started_at<? AND COALESCE(ss.ended_at,?)>?"
+            args.extend((utc_iso(day_end), utc_iso(), utc_iso(day_start)))
         if task_id:
             query += " AND EXISTS (SELECT 1 FROM task_segments ts WHERE ts.session_id=ss.id AND ts.task_id=?)"
             args.append(task_id)
@@ -568,11 +592,123 @@ class FocusDatabase:
             notes.sort(key=lambda item: item["created_at"])
             result.append({
                 "id": sid, "started_at": session["started_at"], "ended_at": session["ended_at"],
+                "end_reason": session["end_reason"],
                 "created_at": session["started_at"],
                 "updated_at": session["ended_at"] or session["started_at"],
                 "active_seconds": round(active_seconds), "tasks": segments, "notes": notes,
             })
         return result
+
+    def _record_history_revision(
+        self, entity_type: str, entity_id: int, before: dict[str, Any], after: dict[str, Any],
+    ) -> None:
+        self.conn.execute(
+            "INSERT INTO history_revisions(entity_type,entity_id,before_json,after_json,revised_at) VALUES (?,?,?,?,?)",
+            (entity_type, entity_id, json.dumps(before, ensure_ascii=False),
+             json.dumps(after, ensure_ascii=False), utc_iso()),
+        )
+
+    @staticmethod
+    def _validate_period(started_at: str, ended_at: str) -> None:
+        if parse_utc(ended_at) <= parse_utc(started_at):
+            raise ValueError("End time must be after start time.")
+
+    def update_session_times(self, session_id: int, started_at: str, ended_at: str) -> None:
+        self._validate_period(started_at, ended_at)
+        session = self.conn.execute("SELECT * FROM tracking_sessions WHERE id=?", (session_id,)).fetchone()
+        if not session:
+            raise ValueError("Session not found.")
+        if session["ended_at"] is None:
+            raise ValueError("End the active session before editing its time.")
+        segments = self.conn.execute(
+            "SELECT * FROM task_segments WHERE session_id=? ORDER BY started_at", (session_id,),
+        ).fetchall()
+        if not segments:
+            raise ValueError("This session has no task periods to edit.")
+        first_end = segments[0]["ended_at"] or ended_at
+        last_start = segments[-1]["started_at"]
+        if len(segments) > 1 and (
+            parse_utc(started_at) >= parse_utc(first_end) or parse_utc(ended_at) <= parse_utc(last_start)
+        ):
+            raise ValueError("The new session bounds would invert one of its task periods.")
+        before = {"session": dict(session), "segments": [dict(row) for row in segments]}
+        self.conn.execute(
+            "UPDATE tracking_sessions SET started_at=?,ended_at=? WHERE id=?",
+            (started_at, ended_at, session_id),
+        )
+        self.conn.execute("UPDATE task_segments SET started_at=? WHERE id=?", (started_at, segments[0]["id"]))
+        self.conn.execute("UPDATE task_segments SET ended_at=? WHERE id=?", (ended_at, segments[-1]["id"]))
+        after_session = dict(self.conn.execute("SELECT * FROM tracking_sessions WHERE id=?", (session_id,)).fetchone())
+        after_segments = [dict(row) for row in self.conn.execute(
+            "SELECT * FROM task_segments WHERE session_id=? ORDER BY started_at", (session_id,),
+        )]
+        self._record_history_revision("session", session_id, before, {"session": after_session, "segments": after_segments})
+        self.conn.commit()
+
+    def update_segment(
+        self, segment_id: int, task_id: int, started_at: str, ended_at: str,
+    ) -> None:
+        self._validate_period(started_at, ended_at)
+        row = self.conn.execute(
+            "SELECT s.*,ss.started_at session_start,ss.ended_at session_end "
+            "FROM task_segments s JOIN tracking_sessions ss ON ss.id=s.session_id WHERE s.id=?",
+            (segment_id,),
+        ).fetchone()
+        if not row:
+            raise ValueError("Task period not found.")
+        if row["session_end"] is None or row["ended_at"] is None:
+            raise ValueError("End the active session before editing its task periods.")
+        if parse_utc(started_at) < parse_utc(row["session_start"]) or parse_utc(ended_at) > parse_utc(row["session_end"]):
+            raise ValueError("Task periods must stay inside the session.")
+        previous = self.conn.execute(
+            "SELECT ended_at FROM task_segments WHERE session_id=? AND started_at<? ORDER BY started_at DESC LIMIT 1",
+            (row["session_id"], row["started_at"]),
+        ).fetchone()
+        following = self.conn.execute(
+            "SELECT started_at FROM task_segments WHERE session_id=? AND started_at>? ORDER BY started_at LIMIT 1",
+            (row["session_id"], row["started_at"]),
+        ).fetchone()
+        if previous and previous[0] and parse_utc(started_at) < parse_utc(previous[0]):
+            raise ValueError("Task periods cannot overlap.")
+        if following and parse_utc(ended_at) > parse_utc(following[0]):
+            raise ValueError("Task periods cannot overlap.")
+        before = dict(row)
+        self.conn.execute(
+            "UPDATE task_segments SET task_id=?,started_at=?,ended_at=? WHERE id=?",
+            (task_id, started_at, ended_at, segment_id),
+        )
+        after = dict(self.conn.execute("SELECT * FROM task_segments WHERE id=?", (segment_id,)).fetchone())
+        self._record_history_revision("task_segment", segment_id, before, after)
+        self.conn.commit()
+
+    def add_manual_session(
+        self, started_at: str, ended_at: str, task_id: int, note: str = "",
+        focus: int | None = None, difficulty: int | None = None,
+    ) -> int:
+        self._validate_period(started_at, ended_at)
+        offset, zone = local_context(parse_utc(started_at))
+        with self.conn:
+            cur = self.conn.execute(
+                "INSERT INTO tracking_sessions(started_at,ended_at,end_reason,interval_seconds,rating_seconds,utc_offset_minutes,timezone_name) VALUES (?,?, 'manual_entry',1800,5400,?,?)",
+                (started_at, ended_at, offset, zone),
+            )
+            session_id = int(cur.lastrowid)
+            self.conn.execute(
+                "INSERT INTO task_segments(session_id,task_id,started_at,ended_at,end_reason) VALUES (?,?,?,?, 'manual_entry')",
+                (session_id, task_id, started_at, ended_at),
+            )
+            if note.strip() or focus is not None or difficulty is not None:
+                now = utc_iso()
+                self.conn.execute(
+                    "INSERT INTO check_ins(session_id,window_start,window_end,note,focus_rating,difficulty_rating,trigger,created_at,updated_at,utc_offset_minutes,timezone_name) VALUES (?,?,?,?,?,?,'manual',?,?,?,?)",
+                    (session_id, started_at, ended_at, note.strip(), focus, difficulty,
+                     now, now, offset, zone),
+                )
+            self.conn.execute(
+                "INSERT INTO lifecycle_events(session_id,event_type,occurred_at) VALUES (?,'manual_session_added',?)",
+                (session_id, utc_iso()),
+            )
+        return session_id
 
     def day_timeline(self, local_date: str | None = None) -> dict[str, Any]:
         local_zone = datetime.now().astimezone().tzinfo
@@ -620,17 +756,25 @@ class FocusDatabase:
         )
         self.conn.commit()
 
-    def update_check_in(self, check_in_id: int, note: str, focus: int | None, difficulty: int | None) -> None:
+    def update_check_in(
+        self, check_in_id: int, note: str, focus: int | None, difficulty: int | None,
+        window_start: str | None = None, window_end: str | None = None,
+    ) -> None:
         old = self.conn.execute("SELECT * FROM check_ins WHERE id=?", (check_in_id,)).fetchone()
         if not old:
             raise ValueError("Check-in not found.")
+        new_start = window_start or old["window_start"]
+        new_end = window_end or old["window_end"]
+        self._validate_period(new_start, new_end)
         now = utc_iso()
         self.conn.execute(
             "INSERT INTO check_in_revisions(check_in_id,previous_note,previous_focus_rating,previous_difficulty_rating,revised_at) VALUES (?,?,?,?,?)",
             (check_in_id, old["note"], old["focus_rating"], old["difficulty_rating"], now),
         )
         self.conn.execute(
-            "UPDATE check_ins SET note=?,focus_rating=?,difficulty_rating=?,updated_at=? WHERE id=?",
-            (note.strip(), focus, difficulty, now, check_in_id),
+            "UPDATE check_ins SET note=?,focus_rating=?,difficulty_rating=?,window_start=?,window_end=?,updated_at=? WHERE id=?",
+            (note.strip(), focus, difficulty, new_start, new_end, now, check_in_id),
         )
+        after = dict(self.conn.execute("SELECT * FROM check_ins WHERE id=?", (check_in_id,)).fetchone())
+        self._record_history_revision("check_in", check_in_id, dict(old), after)
         self.conn.commit()

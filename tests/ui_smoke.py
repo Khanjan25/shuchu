@@ -17,6 +17,7 @@ class FakeWindow:
 
     def evaluate_js(self, script: str) -> None: self.scripts.append(script)
     def resize(self, width: int, height: int) -> None: self.width, self.height = width, height
+    def move(self, x: int, y: int) -> None: self.x, self.y = x, y
     def show(self) -> None: self.visible = True
     def hide(self) -> None: self.visible = False
     def restore(self) -> None: self.visible = True

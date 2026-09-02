@@ -89,14 +89,23 @@ def main() -> None:
             window.resize(DEFAULT_MINI_SIZE, DEFAULT_MINI_SIZE)
             time.sleep(1)
             before = json.loads(window.evaluate_js(compact_metrics_js))
+            window.evaluate_js("window.__toggleIcon=document.querySelector('#miniToggle').firstElementChild;window.__openIcon=document.querySelector('#openDashboard').firstElementChild")
+            window.evaluate_js(f"renderState({json.dumps(_state(paused=True))})")
+            window.evaluate_js("window.__pausedToggleIcon=document.querySelector('#miniToggle').firstElementChild")
             window.evaluate_js(f"renderState({json.dumps(_state(paused=True))})")
             paused = json.loads(window.evaluate_js(compact_metrics_js))
+            stable_controls = json.loads(window.evaluate_js(
+                "JSON.stringify({open:window.__openIcon===document.querySelector('#openDashboard').firstElementChild,toggle:window.__pausedToggleIcon===document.querySelector('#miniToggle').firstElementChild,decorativeBottomRight:getComputedStyle(document.querySelector('.corner-mark.bottom-right')).display})"
+            ))
+            print(json.dumps({"before": before, "paused": paused, "stable": stable_controls}))
             assert before["time"] == paused["time"], (before, paused)
             assert before["task"] == paused["task"]
             assert before["controls"] == paused["controls"]
             assert before["status"] is None and not before["overflow"]
             assert abs(before["taskLabelCenter"] - before["viewport"][0] / 2) < .6
             assert before["taskOptions"] == 5
+            assert stable_controls["open"] and stable_controls["toggle"]
+            assert stable_controls["decorativeBottomRight"] == "none"
             assert apply_rounded_window(window)
             hwnd = int(window.native.Handle.ToInt64())
             gdi32, user32 = ctypes.windll.gdi32, ctypes.windll.user32

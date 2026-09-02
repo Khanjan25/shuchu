@@ -28,6 +28,8 @@ body{-webkit-font-smoothing:antialiased;text-rendering:geometricPrecision}
 .controls button:disabled{opacity:.38;transform:none}
 .controls svg{width:13px;height:13px}
 .corner-mark{position:absolute;width:7px;height:7px;pointer-events:none;opacity:.42;z-index:3}.corner-mark.top-left{left:3px;top:3px;border-left:1px solid rgba(255,255,255,.72);border-top:1px solid rgba(255,255,255,.72)}.corner-mark.top-right{right:3px;top:3px;border-right:1px solid rgba(255,255,255,.72);border-top:1px solid rgba(255,255,255,.72)}.corner-mark.bottom-left{left:3px;bottom:3px;border-left:1px solid rgba(255,255,255,.72);border-bottom:1px solid rgba(255,255,255,.72)}.corner-mark.bottom-right{right:3px;bottom:3px;border-right:1px solid rgba(255,255,255,.72);border-bottom:1px solid rgba(255,255,255,.72)}
+.corner-mark.bottom-right{display:none}
+.controls button:active,.controls button.pressed{transform:scale(.92);filter:brightness(1.16)}
 .resize-grip{position:absolute;right:-2px;bottom:-2px;width:15px;height:15px;cursor:nwse-resize;opacity:.38;z-index:4}
 .resize-grip:after{content:"";position:absolute;right:2px;bottom:2px;width:7px;height:7px;border-right:1px solid rgba(255,255,255,.72);border-bottom:1px solid rgba(255,255,255,.72);border-radius:0 0 2px}
 .resize-grip:hover{opacity:.8}

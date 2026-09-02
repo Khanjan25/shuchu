@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ctypes
+from datetime import datetime
 import json
 from pathlib import Path
 import re
@@ -15,8 +16,14 @@ import webview
 from .database import FocusDatabase, TASK_COLOR_PALETTE
 from .exporter import export_data
 from .timer import ActiveTimer
-from .timeutil import format_local, format_period, trim_words, utc_iso
-from .windows import NativeWindowsBridge, SingleInstance, apply_rounded_window, set_startup_enabled
+from .timeutil import (
+    format_local, format_period, format_period_with_date, local_input_to_utc,
+    parse_utc, trim_words, utc_iso,
+)
+from .windows import (
+    NativeWindowsBridge, SingleInstance, apply_rounded_window,
+    set_startup_enabled, window_work_area,
+)
 
 NOTE_WORD_LIMIT = 250
 DEFAULT_MINI_SIZE = 180
@@ -49,6 +56,27 @@ def _ui_file(name: str) -> str:
     # A plain local path tells pywebview to serve the whole UI directory from
     # its private loopback server, which also makes sibling CSS/JS reliable.
     return str(Path(__file__).resolve().parent / "ui" / name)
+
+
+def _anchored_popup_position(
+    current: tuple[int, int, int, int], target: tuple[int, int],
+    work_area: tuple[int, int, int, int],
+) -> tuple[int, int]:
+    """Expand toward the monitor center while preserving the nearest edges."""
+    width, height, x, y = current
+    target_width, target_height = target
+    left, top, right, bottom = work_area
+    if x + width / 2 <= (left + right) / 2:
+        target_x = x
+    else:
+        target_x = x + width - target_width
+    if y + height / 2 <= (top + bottom) / 2:
+        target_y = y
+    else:
+        target_y = y + height - target_height
+    target_x = max(left, min(target_x, right - target_width))
+    target_y = max(top, min(target_y, bottom - target_height))
+    return round(target_x), round(target_y)
 
 
 class FocusTimerController:
@@ -144,11 +172,13 @@ class FocusTimerController:
     def _dashboard_closing(self) -> bool:
         if self._closing:
             return True
-        self._save_window_geometry("dashboard", self.dashboard)
-        if self.dashboard:
-            self.dashboard.hide()
-        self.show_mini()
-        return False
+        self._prepare_exit()
+        if self.mini:
+            try:
+                self.mini.destroy()
+            except Exception:
+                pass
+        return True
 
     def _save_window_geometry(
         self, key: str, window: webview.Window | None, *, force: bool = False,
@@ -218,12 +248,13 @@ class FocusTimerController:
             else:
                 self.start_session()
 
-    def mini_toggle(self) -> None:
+    def mini_toggle(self) -> dict[str, Any]:
         with self.lock:
             if not self.timer.running:
                 self.start_session()
             else:
                 self.pause_resume()
+            return self.get_state()
 
     def start_session(self) -> None:
         with self.lock:
@@ -240,10 +271,10 @@ class FocusTimerController:
             self.timer.start(self.configured_interval_seconds, rating_seconds)
             self.push_state()
 
-    def stop_session(self, reason: str = "user_stopped") -> None:
+    def stop_session(self, reason: str = "user_stopped") -> dict[str, Any]:
         with self.lock:
             if not self.timer.running:
-                return
+                return self.get_state()
             if self.session_id:
                 self.db.end_session(self.session_id, reason)
             self.timer.stop()
@@ -252,11 +283,12 @@ class FocusTimerController:
             self.last_checkin_at = None
             self._close_panel(False)
             self.push_state()
+            return self.get_state()
 
-    def pause_resume(self) -> None:
+    def pause_resume(self) -> dict[str, Any]:
         with self.lock:
             if not self.session_id:
-                return
+                return self.get_state()
             if self.timer.paused:
                 if self.timer.resume():
                     if self.pause_id:
@@ -265,6 +297,7 @@ class FocusTimerController:
             elif self.timer.pause(False):
                 self.pause_id = self.db.begin_pause(self.session_id, "manual")
             self.push_state()
+            return self.get_state()
 
     def select_task(self, task_id: int) -> None:
         with self.lock:
@@ -441,7 +474,13 @@ class FocusTimerController:
                 if abs(self.mini.width - self.mini.height) <= 24:
                     self._save_window_geometry("floating", self.mini, force=True)
                 height = CHECKIN_HEIGHT if self.panel and self.panel.get("rating_due") else CHECKIN_SIMPLE_HEIGHT
+                current = (self.mini.width, self.mini.height, self.mini.x, self.mini.y)
+                target = (CHECKIN_WIDTH, height)
+                target_x, target_y = _anchored_popup_position(
+                    current, target, window_work_area(self.mini),
+                )
                 self.mini.resize(CHECKIN_WIDTH, height)
+                self.mini.move(target_x, target_y)
                 self.mini.show()
                 self._queue_mini_shape()
             except Exception:
@@ -455,6 +494,7 @@ class FocusTimerController:
                     (DEFAULT_MINI_SIZE, DEFAULT_MINI_SIZE, 42, 80),
                 )
                 self.mini.resize(compact[0], compact[1])
+                self.mini.move(compact[2], compact[3])
                 self._queue_mini_shape()
             except Exception:
                 pass
@@ -473,9 +513,11 @@ class FocusTimerController:
             if not self.panel:
                 self._save_window_geometry("floating", self.mini)
 
-    def get_history(self, task_id: int | None = None) -> list[dict[str, Any]]:
+    def get_history(
+        self, task_id: int | None = None, local_date: str | None = None,
+    ) -> list[dict[str, Any]]:
         with self.lock:
-            rows = self.db.session_history(task_id=task_id)
+            rows = self.db.session_history(task_id=task_id, local_date=local_date)
             now = utc_iso()
             result = []
             for row in rows:
@@ -492,12 +534,16 @@ class FocusTimerController:
                 } for note in row["notes"]]
                 result.append({
                     **row, "tasks": tasks, "notes": notes,
-                    "period": format_period(row["started_at"], row["ended_at"] or now),
+                    "period": format_period_with_date(row["started_at"], row["ended_at"] or now),
                     "focus": round(sum(ratings_focus) / len(ratings_focus), 1) if ratings_focus else None,
                     "difficulty": round(sum(ratings_difficulty) / len(ratings_difficulty), 1) if ratings_difficulty else None,
                     "active": duration_text(row["active_seconds"]),
                 })
             return result
+
+    def get_history_dates(self) -> list[str]:
+        with self.lock:
+            return self.db.history_dates()
 
     def get_analytics(self, range_key: str = "7d") -> dict[str, Any]:
         with self.lock:
@@ -510,22 +556,121 @@ class FocusTimerController:
                 segment["period"] = format_period(segment["started_at"], segment["ended_at"])
             return data
 
+    def get_today_data(self) -> dict[str, Any]:
+        with self.lock:
+            today = datetime.now().astimezone().date().isoformat()
+            timeline = self.get_day_timeline(today)
+            sessions = self.get_history(local_date=today)
+            task_totals: dict[int, dict[str, Any]] = {}
+            for segment in timeline["segments"]:
+                item = task_totals.setdefault(segment["task_id"], {
+                    "id": segment["task_id"], "name": segment["name"],
+                    "color": segment["color"], "seconds": 0,
+                })
+                item["seconds"] += segment["seconds"]
+            samples: list[dict[str, Any]] = []
+            notes: list[dict[str, Any]] = []
+            for session in sessions:
+                for note in session["notes"]:
+                    if note["note"].strip():
+                        notes.append({**note, "session_id": session["id"]})
+                    if note["kind"] != "checkin" or (
+                        note["focus_rating"] is None and note["difficulty_rating"] is None
+                    ):
+                        continue
+                    moment = parse_utc(note["end_at"])
+                    task = next((task for task in session["tasks"] if
+                                 parse_utc(task["started_at"]) <= moment <=
+                                 parse_utc(task["ended_at"] or utc_iso())), session["tasks"][0])
+                    local = moment.astimezone()
+                    samples.append({
+                        "id": note["id"], "time": note["time"],
+                        "seconds": local.hour * 3600 + local.minute * 60 + local.second,
+                        "focus": note["focus_rating"], "difficulty": note["difficulty_rating"],
+                        "task": task["task_name"], "color": task["color"],
+                    })
+            focus_values = [sample["focus"] for sample in samples if sample["focus"] is not None]
+            difficulty_values = [sample["difficulty"] for sample in samples if sample["difficulty"] is not None]
+            longest = max(sessions, key=lambda row: row["active_seconds"], default=None)
+            most_worked = max(task_totals.values(), key=lambda row: row["seconds"], default=None)
+            return {
+                "date": today, "timeline": timeline, "sessions": sessions,
+                "notes": sorted(notes, key=lambda item: item["created_at"], reverse=True),
+                "samples": sorted(samples, key=lambda item: item["seconds"]),
+                "stats": {
+                    "average_focus": round(sum(focus_values) / len(focus_values), 1) if focus_values else None,
+                    "average_difficulty": round(sum(difficulty_values) / len(difficulty_values), 1) if difficulty_values else None,
+                    "longest_session_seconds": longest["active_seconds"] if longest else 0,
+                    "most_worked_task": most_worked,
+                },
+            }
+
     def update_checkin(self, checkin_id: int, note: str, focus: int | None, difficulty: int | None) -> dict[str, Any]:
         note, _ = trim_words(note or "", NOTE_WORD_LIMIT)
         with self.lock:
             self.db.update_check_in(checkin_id, note, focus, difficulty)
         return {"ok": True}
 
-    def update_note(self, kind: str, note_id: int, note: str, focus: int | None, difficulty: int | None) -> dict[str, Any]:
+    def update_note(
+        self, kind: str, note_id: int, note: str, focus: int | None,
+        difficulty: int | None, start_local: str | None = None,
+        end_local: str | None = None,
+    ) -> dict[str, Any]:
         note, _ = trim_words(note or "", NOTE_WORD_LIMIT)
         with self.lock:
-            if kind == "checkin":
-                self.db.update_check_in(note_id, note, focus, difficulty)
-            elif kind == "wrapup":
-                self.db.update_wrapup(note_id, note)
-            else:
-                return {"error": "Unknown note type"}
+            try:
+                if kind == "checkin":
+                    start = local_input_to_utc(start_local) if start_local else None
+                    end = local_input_to_utc(end_local) if end_local else None
+                    self.db.update_check_in(note_id, note, focus, difficulty, start, end)
+                elif kind == "wrapup":
+                    self.db.update_wrapup(note_id, note)
+                else:
+                    return {"error": "Unknown note type"}
+            except (TypeError, ValueError) as exc:
+                return {"error": str(exc)}
         return {"ok": True}
+
+    def update_session_times(self, session_id: int, start_local: str, end_local: str) -> dict[str, Any]:
+        with self.lock:
+            try:
+                self.db.update_session_times(
+                    session_id, local_input_to_utc(start_local), local_input_to_utc(end_local),
+                )
+                self.push_state("dashboard")
+                return {"ok": True}
+            except ValueError as exc:
+                return {"error": str(exc)}
+
+    def update_segment(
+        self, segment_id: int, task_id: int, start_local: str, end_local: str,
+    ) -> dict[str, Any]:
+        with self.lock:
+            try:
+                self.db.update_segment(
+                    segment_id, task_id, local_input_to_utc(start_local), local_input_to_utc(end_local),
+                )
+                self.push_state("dashboard")
+                return {"ok": True}
+            except ValueError as exc:
+                return {"error": str(exc)}
+
+    def add_manual_session(
+        self, start_local: str, end_local: str, task_id: int, note: str = "",
+        focus: int | None = None, difficulty: int | None = None,
+    ) -> dict[str, Any]:
+        note, _ = trim_words(note or "", NOTE_WORD_LIMIT)
+        with self.lock:
+            try:
+                session_id = self.db.add_manual_session(
+                    local_input_to_utc(start_local), local_input_to_utc(end_local),
+                    int(task_id), note, int(focus) if focus else None,
+                    int(difficulty) if difficulty else None,
+                )
+                self.push_state("dashboard")
+                return {"id": session_id}
+            except (ValueError, sqlite3.IntegrityError) as exc:
+                return {"error": str(exc)}
 
     def save_settings(self, rating_minutes: int, always_on_top: bool, startup_enabled: bool) -> dict[str, Any]:
         with self.lock:
@@ -544,7 +689,7 @@ class FocusTimerController:
             except OSError:
                 message = "Settings saved; Windows startup could not be updated"
             self.push_state()
-            return {"message": message}
+            return {"message": message, "rating_minutes": self.rating_minutes}
 
     def export_data(self) -> dict[str, Any]:
         if not self.dashboard:
@@ -609,10 +754,10 @@ class FocusTimerController:
             if self.session_id:
                 self.stop_session("system_shutdown")
 
-    def quit_app(self) -> None:
+    def _prepare_exit(self) -> bool:
         with self.lock:
             if self._closing:
-                return
+                return False
             self._closing = True
             self._save_window_geometry("floating", self.mini)
             self._save_window_geometry("dashboard", self.dashboard)
@@ -626,6 +771,11 @@ class FocusTimerController:
                 self.bridge.close()
             self.db.lifecycle("app_exited")
             self.db.close()
+            return True
+
+    def quit_app(self) -> None:
+        if not self._prepare_exit():
+            return
         for window in (self.dashboard, self.mini):
             if window:
                 try:
@@ -654,13 +804,21 @@ class Api:
     def archive_task(self, task_id): return self._controller.archive_task(task_id)
     def dismiss_panel(self): return self._controller.dismiss_panel()
     def save_panel(self, note, focus=None, difficulty=None): return self._controller.save_panel(note, focus, difficulty)
-    def get_history(self, task_id=None): return self._controller.get_history(task_id)
+    def get_history(self, task_id=None, local_date=None): return self._controller.get_history(task_id, local_date)
+    def get_history_dates(self): return self._controller.get_history_dates()
     def get_analytics(self, range_key="7d"): return self._controller.get_analytics(range_key)
     def get_day_timeline(self, local_date=None): return self._controller.get_day_timeline(local_date)
+    def get_today_data(self): return self._controller.get_today_data()
     def update_checkin(self, checkin_id, note, focus=None, difficulty=None):
         return self._controller.update_checkin(checkin_id, note, focus, difficulty)
-    def update_note(self, kind, note_id, note, focus=None, difficulty=None):
-        return self._controller.update_note(kind, note_id, note, focus, difficulty)
+    def update_note(self, kind, note_id, note, focus=None, difficulty=None, start_local=None, end_local=None):
+        return self._controller.update_note(kind, note_id, note, focus, difficulty, start_local, end_local)
+    def update_session_times(self, session_id, start_local, end_local):
+        return self._controller.update_session_times(session_id, start_local, end_local)
+    def update_segment(self, segment_id, task_id, start_local, end_local):
+        return self._controller.update_segment(segment_id, task_id, start_local, end_local)
+    def add_manual_session(self, start_local, end_local, task_id, note="", focus=None, difficulty=None):
+        return self._controller.add_manual_session(start_local, end_local, task_id, note, focus, difficulty)
     def save_settings(self, rating_minutes, always_on_top, startup_enabled):
         return self._controller.save_settings(rating_minutes, always_on_top, startup_enabled)
     def export_data(self): return self._controller.export_data()

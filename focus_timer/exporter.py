@@ -17,6 +17,7 @@ EXPORT_TABLES = (
     "pause_events",
     "lifecycle_events",
     "check_in_revisions",
+    "history_revisions",
 )
 
 
@@ -47,4 +48,3 @@ def _in_range(record: dict, date_from: str, date_to: str) -> bool:
         return True
     date = timestamp[:10]
     return (not date_from or date >= date_from) and (not date_to or date <= date_to)
-

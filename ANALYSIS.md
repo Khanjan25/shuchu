@@ -15,6 +15,7 @@ The database is `%LOCALAPPDATA%\FocusTimer\focus_timer.db`. Timestamps are ISO-8
 | `pause_events` | Manual and sleep pauses, excluded from active countdowns |
 | `lifecycle_events` | App, sleep/wake, shutdown, and unexpected-recovery events |
 | `check_in_revisions` | Prior note/rating values retained after a History edit |
+| `history_revisions` | JSON before/after snapshots for session, task-period, and check-in corrections |
 | `settings` | Persisted app preferences as JSON values |
 
 Ratings are nullable. An absent rating means “not recorded,” never zero. Task wrap-ups may overlap periodic check-in windows by design because they answer different questions.

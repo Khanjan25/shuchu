@@ -82,6 +82,33 @@ def apply_rounded_window(window, radius: int = 20) -> bool:
     return True
 
 
+def window_work_area(window) -> tuple[int, int, int, int]:
+    """Return the current monitor work area in pywebview logical pixels."""
+    native = getattr(window, "native", None)
+    try:
+        hwnd = int(native.Handle.ToInt64())
+    except (AttributeError, TypeError, ValueError, OverflowError):
+        user32 = ctypes.windll.user32
+        return (0, 0, int(user32.GetSystemMetrics(0)), int(user32.GetSystemMetrics(1)))
+
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                    ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+
+    user32 = ctypes.windll.user32
+    user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+    user32.MonitorFromWindow.restype = wintypes.HANDLE
+    monitor = user32.MonitorFromWindow(hwnd, 2)  # MONITOR_DEFAULTTONEAREST
+    info = MONITORINFO(); info.cbSize = ctypes.sizeof(info)
+    if not monitor or not user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
+        return (0, 0, int(user32.GetSystemMetrics(0)), int(user32.GetSystemMetrics(1)))
+    dpi = user32.GetDpiForWindow(hwnd) if hasattr(user32, "GetDpiForWindow") else 96
+    scale = max(1.0, dpi / 96)
+    return tuple(round(value / scale) for value in (
+        info.rcWork.left, info.rcWork.top, info.rcWork.right, info.rcWork.bottom,
+    ))
+
+
 class WNDCLASSW(ctypes.Structure):
     _fields_ = [
         ("style", wintypes.UINT), ("lpfnWndProc", ctypes.c_void_p),

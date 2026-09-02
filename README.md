@@ -19,15 +19,15 @@ The app stores its live data in `%LOCALAPPDATA%\FocusTimer\focus_timer.db`. Set 
 3. The next cycle begins automatically at every checkpoint, even while a check-in is open.
 4. Write up to 250 words and select **Submit**, or choose **Write later**. Pressing Escape dismisses a focused prompt instantly, and missed periods roll into the next clearly labeled window.
 5. Switch tasks at any time. The old segment ends immediately and an optional wrap-up appears.
-6. Closing the mini timer hides it in the tray. Double-click the tray icon—or open the desktop shortcut again—to restore it.
+6. Closing the mini timer hides it in the tray. Double-click the tray icon—or open the desktop shortcut again—to restore it. Closing the full dashboard quits the app and ends the active session.
 
 Focus (1–5) and difficulty (1–10) appear only when the configured active-time cadence is due (90 minutes by default), and may still be left blank. Custom tasks can be created or edited with a chosen color theme; that color follows the task through the mini timer, dashboard, timeline, and exports.
 
 ## History, edits, and export
 
-History includes every timer session, even sessions with no notes. It shows one row per session with a dedicated task timeline and a separate, readable Notes column; internal checkpoint and wrap-up records do not become extra history rows. A 24-hour clock shows when today's task periods occurred. Range controls summarize active task time for 24 hours, 1 week, 1 month, 3 months, or all time. Each task also has a twelve-week activity grid: untouched days stay blank, color intensity reflects time, and hover text reports the exact duration. Paused and sleep time are excluded from task totals.
+History includes every timer session, even sessions with no notes. Select one local-calendar day, optionally filter by task, and see the full date in every session row. Each row keeps a dedicated task timeline, a readable Notes column, and every individual focus/difficulty sample. Internal checkpoint and wrap-up records do not become extra history rows. History then shows a range-selectable task-share chart and the existing twelve-week activity grids. Paused and sleep time are excluded from task totals.
 
-Periodic note text and ratings are editable; factual time boundaries remain immutable and every edit creates a revision record.
+The Today view puts the live timer beside a larger 24-hour task clock, followed by today's notes, summary statistics, and task-colored focus/difficulty charts. From History you can correct session bounds, task periods, check-in coverage, notes, and ratings, or add forgotten time. Every correction is retained in the audit tables.
 
 Export writes normalized UTF-8 CSV files plus `focus_timer_export.jsonl`. See [ANALYSIS.md](ANALYSIS.md) for the schema and example queries.
 

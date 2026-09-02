@@ -2,6 +2,7 @@ import unittest
 import threading
 import uuid
 
+from focus_timer.app import _anchored_popup_position
 from focus_timer.timer import ActiveTimer
 from focus_timer.timeutil import trim_words
 from focus_timer.windows import SingleInstance
@@ -22,6 +23,21 @@ class ActiveTimerTests(unittest.TestCase):
     def setUp(self):
         self.clock = FakeClock()
         self.timer = ActiveTimer(self.clock)
+
+    def test_checkin_expands_inward_and_stays_on_monitor(self):
+        work = (0, 0, 1920, 1040)
+        self.assertEqual(
+            _anchored_popup_position((180, 180, 0, 60), (328, 240), work),
+            (0, 60),
+        )
+        self.assertEqual(
+            _anchored_popup_position((180, 180, 1740, 800), (328, 240), work),
+            (1592, 740),
+        )
+        self.assertEqual(
+            _anchored_popup_position((180, 180, -40, -20), (328, 240), work),
+            (0, 0),
+        )
 
     def test_repeating_timer_keeps_rolling(self):
         self.timer.start(30, 90)

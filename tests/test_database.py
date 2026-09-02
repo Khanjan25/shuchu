@@ -5,7 +5,9 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from focus_timer.database import CORE_TASKS, CORE_TASK_COLORS, FocusDatabase, TASK_COLOR_PALETTE
+from focus_timer.database import (
+    CORE_TASKS, CORE_TASK_COLORS, FocusDatabase, SCHEMA_VERSION, TASK_COLOR_PALETTE,
+)
 from focus_timer.exporter import EXPORT_TABLES, export_data
 from focus_timer.timeutil import utc_iso
 
@@ -56,7 +58,10 @@ class DatabaseTests(unittest.TestCase):
         try:
             row = migrated.conn.execute("SELECT color FROM tasks WHERE name='Job Apps'").fetchone()
             self.assertEqual(row[0], CORE_TASK_COLORS["Job Apps"])
-            self.assertEqual(migrated.conn.execute("SELECT version FROM schema_meta").fetchone()[0], 2)
+            self.assertEqual(migrated.conn.execute("SELECT version FROM schema_meta").fetchone()[0], SCHEMA_VERSION)
+            self.assertIsNotNone(migrated.conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='history_revisions'"
+            ).fetchone())
         finally:
             migrated.close()
 
@@ -99,6 +104,47 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual((current["window_start"], current["window_end"]), (start, end))
         self.assertEqual((current["note"], current["focus_rating"]), ("edited", 5))
         self.assertEqual((revision["previous_note"], revision["previous_focus_rating"]), ("original", 4))
+
+    def test_full_history_editing_is_audited(self):
+        start = "2026-09-02T14:00:00Z"
+        end = "2026-09-02T15:00:00Z"
+        sid = self.db.add_manual_session(start, end, 1, "first", 2, 7)
+        segment = self.db.conn.execute(
+            "SELECT * FROM task_segments WHERE session_id=?", (sid,),
+        ).fetchone()
+        checkin = self.db.conn.execute(
+            "SELECT * FROM check_ins WHERE session_id=?", (sid,),
+        ).fetchone()
+        self.db.update_check_in(
+            checkin["id"], "corrected", 4, 5,
+            "2026-09-02T14:05:00Z", "2026-09-02T14:55:00Z",
+        )
+        self.db.update_segment(
+            segment["id"], 2, "2026-09-02T14:00:00Z", "2026-09-02T15:00:00Z",
+        )
+        self.db.update_session_times(
+            sid, "2026-09-02T13:55:00Z", "2026-09-02T15:05:00Z",
+        )
+        row = self.db.conn.execute(
+            "SELECT note,focus_rating,difficulty_rating,window_start,window_end FROM check_ins WHERE id=?",
+            (checkin["id"],),
+        ).fetchone()
+        self.assertEqual(tuple(row), ("corrected", 4, 5, "2026-09-02T14:05:00Z", "2026-09-02T14:55:00Z"))
+        self.assertEqual(self.db.conn.execute(
+            "SELECT count(*) FROM history_revisions WHERE entity_id IN (?,?,?)",
+            (checkin["id"], segment["id"], sid),
+        ).fetchone()[0], 3)
+
+    def test_history_date_filter_and_manual_entry(self):
+        sid = self.db.add_manual_session(
+            "2026-09-02T15:00:00Z", "2026-09-02T15:30:00Z", 3,
+            "Backfilled observation", 5, 8,
+        )
+        local_day = datetime.fromisoformat("2026-09-02T15:00:00+00:00").astimezone().date().isoformat()
+        rows = self.db.session_history(local_date=local_day)
+        self.assertEqual([row["id"] for row in rows], [sid])
+        self.assertIn(local_day, self.db.history_dates())
+        self.assertEqual(rows[0]["notes"][0]["focus_rating"], 5)
 
     def test_rating_constraints_allow_null_but_reject_bad_values(self):
         sid = self.db.start_session(1800, 5400, 1)
