@@ -1,0 +1,88 @@
+# Focus Timer data guide
+
+The database is `%LOCALAPPDATA%\FocusTimer\focus_timer.db`. Timestamps are ISO-8601 UTC strings; sessions and check-ins also retain the local offset and timezone label observed when written. Stable integer IDs connect tables.
+
+## Main tables
+
+| Table | Purpose |
+|---|---|
+| `tracking_sessions` | Start/end and configuration for each deliberate timer run |
+| `tasks` | Core and custom task categories, including their stable UI `color` |
+| `task_segments` | Exact contiguous task periods within a session |
+| `timer_checkpoints` | Each due prompt, whether it was submitted/deferred/timed out, and response latency |
+| `check_ins` | Periodic observation windows, notes, focus 1–5, and difficulty 1–10 |
+| `task_wrapups` | Optional note about one exact outgoing task segment |
+| `pause_events` | Manual and sleep pauses, excluded from active countdowns |
+| `lifecycle_events` | App, sleep/wake, shutdown, and unexpected-recovery events |
+| `check_in_revisions` | Prior note/rating values retained after a History edit |
+| `settings` | Persisted app preferences as JSON values |
+
+Ratings are nullable. An absent rating means “not recorded,” never zero. Task wrap-ups may overlap periodic check-in windows by design because they answer different questions.
+
+## Example Python connection
+
+```python
+import os
+import sqlite3
+from pathlib import Path
+
+db = Path(os.environ["LOCALAPPDATA"]) / "FocusTimer" / "focus_timer.db"
+connection = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+connection.row_factory = sqlite3.Row
+```
+
+## Daily task totals
+
+```sql
+SELECT
+  substr(s.started_at, 1, 10) AS utc_day,
+  t.name AS task,
+  round(sum((julianday(s.ended_at)-julianday(s.started_at))*24*60), 1) AS minutes
+FROM task_segments s
+JOIN tasks t ON t.id=s.task_id
+WHERE s.ended_at IS NOT NULL
+GROUP BY utc_day, t.id
+ORDER BY utc_day, minutes DESC;
+```
+
+## Focus versus difficulty
+
+```sql
+SELECT
+  difficulty_rating,
+  count(*) AS samples,
+  round(avg(focus_rating), 2) AS average_focus
+FROM check_ins
+WHERE focus_rating IS NOT NULL AND difficulty_rating IS NOT NULL
+GROUP BY difficulty_rating
+ORDER BY difficulty_rating;
+```
+
+## Weekly check-in patterns
+
+```sql
+SELECT
+  strftime('%Y-W%W', window_start) AS utc_week,
+  count(*) AS check_ins,
+  round(avg(focus_rating), 2) AS average_focus,
+  round(avg(difficulty_rating), 2) AS average_difficulty,
+  sum(length(note)>0) AS notes_written
+FROM check_ins
+GROUP BY utc_week
+ORDER BY utc_week;
+```
+
+## Hourly pattern
+
+```sql
+SELECT
+  strftime('%H', window_end) AS utc_hour,
+  count(*) AS samples,
+  round(avg(focus_rating), 2) AS average_focus
+FROM check_ins
+WHERE focus_rating IS NOT NULL
+GROUP BY utc_hour
+ORDER BY utc_hour;
+```
+
+For local-calendar grouping with daylight-saving accuracy, parse UTC timestamps in Python and convert them with the intended local timezone before grouping.

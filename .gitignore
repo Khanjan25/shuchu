@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.smoke-data/
+.test-runtime/
+.ui-programmatic/
+.ui-smoke-data/
+.ui-test/
+artifacts/
+.reference/
+tmp*/
+build/
+dist/
+*.spec

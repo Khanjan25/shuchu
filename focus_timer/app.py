@@ -1,0 +1,741 @@
+from __future__ import annotations
+
+import ctypes
+import json
+from pathlib import Path
+import re
+import sqlite3
+import sys
+import threading
+import time
+from typing import Any
+
+import webview
+
+from .database import FocusDatabase, TASK_COLOR_PALETTE
+from .exporter import export_data
+from .timer import ActiveTimer
+from .timeutil import format_local, format_period, trim_words, utc_iso
+from .windows import NativeWindowsBridge, SingleInstance, apply_rounded_window, set_startup_enabled
+
+NOTE_WORD_LIMIT = 250
+DEFAULT_MINI_SIZE = 180
+CHECKIN_WIDTH = 328
+CHECKIN_HEIGHT = 240
+CHECKIN_SIMPLE_HEIGHT = 178
+
+
+def duration_text(seconds: int) -> str:
+    seconds = max(0, int(seconds))
+    hours, remainder = divmod(seconds, 3600)
+    minutes, secs = divmod(remainder, 60)
+    return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes:02d}:{secs:02d}"
+
+
+def _geometry(value: Any, default: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+    if isinstance(value, dict):
+        try:
+            return tuple(int(value[k]) for k in ("width", "height", "x", "y"))  # type: ignore[return-value]
+        except (KeyError, TypeError, ValueError):
+            return default
+    if isinstance(value, str):
+        match = re.fullmatch(r"(\d+)x(\d+)\+(-?\d+)\+(-?\d+)", value)
+        if match:
+            return tuple(map(int, match.groups()))  # type: ignore[return-value]
+    return default
+
+
+def _ui_file(name: str) -> str:
+    # A plain local path tells pywebview to serve the whole UI directory from
+    # its private loopback server, which also makes sibling CSS/JS reliable.
+    return str(Path(__file__).resolve().parent / "ui" / name)
+
+
+class FocusTimerController:
+    """Thread-safe application core shared by the two WebView2 windows."""
+
+    def __init__(self, db: FocusDatabase) -> None:
+        self.db = db
+        self.timer = ActiveTimer()
+        self.lock = threading.RLock()
+        self.session_id: int | None = None
+        self.pause_id: int | None = None
+        self.last_checkin_at: str | None = None
+        self.current_checkpoint_id: int | None = None
+        self.current_rating_due = False
+        self.panel: dict[str, Any] | None = None
+        self.wrapup_segment: dict[str, Any] | None = None
+        self.queued_wrapup: dict[str, Any] | None = None
+        self._panel_timer: threading.Timer | None = None
+        self._shape_timer: threading.Timer | None = None
+        self._shape_lock = threading.Lock()
+        self._closing = False
+        self._mini_hidden = False
+        self._ready = {"mini": False, "dashboard": False}
+        self.bridge: NativeWindowsBridge | None = None
+        self.mini: webview.Window | None = None
+        self.dashboard: webview.Window | None = None
+
+        old_minutes = int(db.get_setting("interval_minutes", 30))
+        self.configured_interval_seconds = max(1, int(db.get_setting("interval_seconds", old_minutes * 60)))
+        self.rating_minutes = max(1, int(db.get_setting("rating_minutes", 90)))
+        self.always_on_top = bool(db.get_setting("always_on_top", True))
+        self.startup_enabled = bool(db.get_setting("startup_enabled", True))
+        self.current_task_id = int(db.get_setting("current_task_id", 1))
+
+    def attach_windows(self, mini: webview.Window, dashboard: webview.Window) -> None:
+        self.mini, self.dashboard = mini, dashboard
+        mini.events.loaded += lambda: self._window_loaded("mini")
+        dashboard.events.loaded += lambda: self._window_loaded("dashboard")
+        mini.events.resized += self._mini_resized
+        mini.events.closing += self._mini_closing
+        dashboard.events.closing += self._dashboard_closing
+
+    def started(self) -> None:
+        self.bridge = NativeWindowsBridge(
+            lambda fn: fn(), self.show_mini, self.quit_app,
+            self.on_suspend, self.on_resume, self.on_shutdown,
+        )
+        self.db.lifecycle("app_started")
+        if self.startup_enabled and getattr(__import__("sys"), "frozen", False):
+            try:
+                set_startup_enabled(True)
+            except OSError:
+                pass
+        threading.Thread(target=self._tick_loop, name="FocusTimerClock", daemon=True).start()
+        if "--dashboard" in sys.argv:
+            self.show_dashboard("today")
+
+    def _window_loaded(self, name: str) -> None:
+        self._ready[name] = True
+        if name == "mini":
+            # WinForms applies the frameless style after assigning the initial
+            # size. Reapplying it once loaded makes the client area a true
+            # square instead of retaining the old title-bar inset.
+            if self.mini:
+                self.mini.resize(self.mini.width, self.mini.height)
+            self._queue_mini_shape(0)
+        self.push_state(name)
+
+    def _mini_resized(self, _width: int, _height: int) -> None:
+        self._queue_mini_shape()
+
+    def _queue_mini_shape(self, delay: float = .035) -> None:
+        """Debounce native corner clipping while the mini window is resized."""
+        if not self.mini:
+            return
+        with self._shape_lock:
+            if self._shape_timer:
+                self._shape_timer.cancel()
+            self._shape_timer = threading.Timer(delay, self._apply_mini_shape)
+            self._shape_timer.daemon = True
+            self._shape_timer.start()
+
+    def _apply_mini_shape(self) -> None:
+        if self.mini:
+            apply_rounded_window(self.mini, 20)
+
+    def _mini_closing(self) -> bool:
+        if self._closing:
+            return True
+        self.hide_to_tray()
+        return False
+
+    def _dashboard_closing(self) -> bool:
+        if self._closing:
+            return True
+        self._save_window_geometry("dashboard", self.dashboard)
+        if self.dashboard:
+            self.dashboard.hide()
+        self.show_mini()
+        return False
+
+    def _save_window_geometry(
+        self, key: str, window: webview.Window | None, *, force: bool = False,
+    ) -> None:
+        if window and not (key == "floating" and self.panel and not force):
+            self.db.set_setting(f"{key}_geometry", {
+                "width": window.width, "height": window.height, "x": window.x, "y": window.y,
+            })
+
+    def _tasks(self) -> list[dict[str, Any]]:
+        return [
+            {"id": int(row["id"]), "name": row["name"], "group": row["task_group"],
+             "built_in": bool(row["built_in"]), "active": bool(row["active"]),
+             "color": row["color"]}
+            for row in self.db.tasks()
+        ]
+
+    def get_state(self) -> dict[str, Any]:
+        with self.lock:
+            tasks = self._tasks()
+            current = next((task for task in tasks if task["id"] == self.current_task_id), tasks[0])
+            if current["id"] != self.current_task_id:
+                self.current_task_id = current["id"]
+            remaining = self.timer.remaining if self.timer.running else self.configured_interval_seconds
+            if not self.timer.running:
+                status = "Ready when you are"
+            elif self.timer.paused:
+                status = "Paused · time excluded"
+            else:
+                status = "In focus · timer keeps rolling"
+            return {
+                "running": self.timer.running, "paused": self.timer.paused,
+                "remaining": remaining,
+                "interval_seconds": self.timer.interval_seconds if self.timer.running else self.configured_interval_seconds,
+                "configured_interval_seconds": self.configured_interval_seconds,
+                "status": status, "session_id": self.session_id,
+                "current_task_id": self.current_task_id, "current_task": current, "tasks": tasks,
+                "rating_minutes": self.rating_minutes, "always_on_top": self.always_on_top,
+                "startup_enabled": self.startup_enabled, "panel": self.panel,
+                "task_color_palette": list(TASK_COLOR_PALETTE),
+                "database_path": str(self.db.path),
+            }
+
+    def push_state(self, target: str | None = None) -> None:
+        payload = json.dumps(self.get_state(), ensure_ascii=False).replace("</", "<\\/")
+        names = (target,) if target else ("mini", "dashboard")
+        for name in names:
+            window = self.mini if name == "mini" else self.dashboard
+            if window and self._ready[name]:
+                try:
+                    window.evaluate_js(f"window.appUpdate({payload})")
+                except Exception:
+                    pass
+
+    def set_duration(self, seconds: int) -> dict[str, Any]:
+        with self.lock:
+            self.configured_interval_seconds = max(1, int(seconds))
+            self.db.set_setting("interval_seconds", self.configured_interval_seconds)
+            self.timer.set_interval(self.configured_interval_seconds)
+            self.push_state()
+            return self.get_state()
+
+    def toggle_session(self) -> None:
+        with self.lock:
+            if self.timer.running:
+                self.stop_session()
+            else:
+                self.start_session()
+
+    def mini_toggle(self) -> None:
+        with self.lock:
+            if not self.timer.running:
+                self.start_session()
+            else:
+                self.pause_resume()
+
+    def start_session(self) -> None:
+        with self.lock:
+            if self.timer.running:
+                return
+            rating_seconds = self.rating_minutes * 60
+            self.session_id = self.db.start_session(
+                self.configured_interval_seconds, rating_seconds, self.current_task_id
+            )
+            row = self.db.conn.execute(
+                "SELECT started_at FROM tracking_sessions WHERE id=?", (self.session_id,)
+            ).fetchone()
+            self.last_checkin_at = row[0]
+            self.timer.start(self.configured_interval_seconds, rating_seconds)
+            self.push_state()
+
+    def stop_session(self, reason: str = "user_stopped") -> None:
+        with self.lock:
+            if not self.timer.running:
+                return
+            if self.session_id:
+                self.db.end_session(self.session_id, reason)
+            self.timer.stop()
+            self.session_id = self.pause_id = self.current_checkpoint_id = None
+            self.current_rating_due = False
+            self.last_checkin_at = None
+            self._close_panel(False)
+            self.push_state()
+
+    def pause_resume(self) -> None:
+        with self.lock:
+            if not self.session_id:
+                return
+            if self.timer.paused:
+                if self.timer.resume():
+                    if self.pause_id:
+                        self.db.end_pause(self.pause_id)
+                    self.pause_id = None
+            elif self.timer.pause(False):
+                self.pause_id = self.db.begin_pause(self.session_id, "manual")
+            self.push_state()
+
+    def select_task(self, task_id: int) -> None:
+        with self.lock:
+            if task_id == self.current_task_id:
+                return
+            old = self.db.switch_task(self.session_id, task_id) if self.session_id else None
+            self.current_task_id = int(task_id)
+            self.db.set_setting("current_task_id", self.current_task_id)
+            if old:
+                old_dict = dict(old)
+                if self.panel and self.panel["mode"] == "periodic":
+                    self.queued_wrapup = old_dict
+                else:
+                    self._show_wrapup(old_dict)
+            self.push_state()
+
+    def add_task(self, name: str, color: str | None = None) -> dict[str, Any]:
+        with self.lock:
+            try:
+                task_id = self.db.add_task(name, color)
+                self.select_task(task_id)
+                return {"id": task_id}
+            except (ValueError, sqlite3.IntegrityError) as exc:
+                return {"error": str(exc)}
+
+    def update_task(self, task_id: int, name: str, color: str) -> dict[str, Any]:
+        with self.lock:
+            try:
+                self.db.update_task(task_id, name, color)
+                self.push_state()
+                return {"ok": True}
+            except (ValueError, sqlite3.IntegrityError) as exc:
+                return {"error": str(exc)}
+
+    def rename_task(self, task_id: int, name: str) -> dict[str, Any]:
+        with self.lock:
+            try:
+                self.db.rename_task(task_id, name)
+                self.push_state()
+                return {"ok": True}
+            except (ValueError, sqlite3.IntegrityError) as exc:
+                return {"error": str(exc)}
+
+    def archive_task(self, task_id: int) -> dict[str, Any]:
+        with self.lock:
+            self.db.archive_task(task_id)
+            self.push_state()
+            return {"ok": True}
+
+    def _tick_loop(self) -> None:
+        while not self._closing:
+            with self.lock:
+                if self.timer.running:
+                    due_items = self.timer.tick()
+                    for due in due_items:
+                        self._checkpoint_due(due.rating_due)
+                    self.push_state()
+            time.sleep(.25)
+
+    def _checkpoint_due(self, rating_due: bool) -> None:
+        if not self.session_id:
+            return
+        if self.current_checkpoint_id:
+            self.db.resolve_checkpoint(self.current_checkpoint_id, "timed_out")
+        checkpoint = self.db.add_checkpoint(self.session_id, utc_iso(), rating_due)
+        self.current_checkpoint_id = checkpoint
+        self.current_rating_due = self.current_rating_due or rating_due
+        if self._mini_hidden:
+            if self.bridge:
+                self.bridge.notify("How are we doing?", "A check-in is ready. The timer is still running.")
+        else:
+            self._show_periodic(checkpoint)
+
+    def _show_periodic(self, checkpoint_id: int) -> None:
+        if not self.session_id:
+            return
+        end = utc_iso()
+        self.panel = {
+            "mode": "periodic", "title": "How are we doing?",
+            "period": f"Since your last check-in · {format_period(self.last_checkin_at or end, end)}",
+            "rating_due": self.current_rating_due,
+        }
+        self.db.present_checkpoint(checkpoint_id)
+        self._expand_mini()
+        self._schedule_panel_timeout(checkpoint_id)
+        self.push_state("mini")
+
+    def _show_wrapup(self, segment: dict[str, Any]) -> None:
+        self.wrapup_segment = segment
+        self.panel = {
+            "mode": "wrapup", "title": f"Wrap up {segment['task_name']}?",
+            "period": f"Optional note · {format_period(segment['started_at'], segment['ended_at'])}",
+            "rating_due": False,
+        }
+        self._expand_mini()
+        self.push_state("mini")
+
+    def _schedule_panel_timeout(self, checkpoint_id: int) -> None:
+        if self._panel_timer:
+            self._panel_timer.cancel()
+        self._panel_timer = threading.Timer(180, lambda: self._timeout_panel(checkpoint_id))
+        self._panel_timer.daemon = True
+        self._panel_timer.start()
+
+    def _timeout_panel(self, checkpoint_id: int) -> None:
+        with self.lock:
+            if self.current_checkpoint_id == checkpoint_id and self.panel and self.panel["mode"] == "periodic":
+                self.db.resolve_checkpoint(checkpoint_id, "timed_out")
+                self.current_checkpoint_id = None
+                self._close_panel(True)
+                self.push_state()
+
+    def dismiss_panel(self) -> None:
+        with self.lock:
+            if self.panel and self.panel["mode"] == "periodic" and self.current_checkpoint_id:
+                self.db.resolve_checkpoint(self.current_checkpoint_id, "deferred")
+                self.current_checkpoint_id = None
+            self._close_panel(True)
+            self.push_state()
+
+    def save_panel(self, note: str, focus: int | None, difficulty: int | None) -> dict[str, Any]:
+        with self.lock:
+            note, count = trim_words(note or "", NOTE_WORD_LIMIT)
+            if self.panel and self.panel["mode"] == "wrapup":
+                if note and self.wrapup_segment:
+                    self.db.add_wrapup(int(self.wrapup_segment["id"]), note)
+                self._close_panel(True)
+                self.push_state()
+                return {"ok": True, "words": count}
+            if not self.session_id:
+                return {"error": "No active session"}
+            # The cadence controls both visibility and acceptance. This keeps
+            # ordinary checkpoints lightweight and avoids accidental ratings
+            # from stale UI state.
+            ratings_due = bool(self.panel and self.panel.get("rating_due"))
+            focus_value = int(focus) if ratings_due and focus else None
+            difficulty_value = int(difficulty) if ratings_due and difficulty else None
+            if not note and focus_value is None and difficulty_value is None:
+                self.dismiss_panel()
+                return {"ok": True, "words": 0}
+            end = utc_iso()
+            self.db.add_check_in(
+                self.session_id, self.last_checkin_at or end, end,
+                note, focus_value, difficulty_value,
+            )
+            self.last_checkin_at = end
+            if self.current_checkpoint_id:
+                self.db.resolve_checkpoint(self.current_checkpoint_id, "submitted")
+            self.current_checkpoint_id = None
+            self.current_rating_due = False
+            self._close_panel(True)
+            self.push_state()
+            return {"ok": True, "words": count}
+
+    def _close_panel(self, show_queued: bool) -> None:
+        if self._panel_timer:
+            self._panel_timer.cancel()
+            self._panel_timer = None
+        self.panel = None
+        self.wrapup_segment = None
+        self._collapse_mini()
+        if show_queued and self.queued_wrapup:
+            segment, self.queued_wrapup = self.queued_wrapup, None
+            self._show_wrapup(segment)
+
+    def _expand_mini(self) -> None:
+        self._mini_hidden = False
+        if self.dashboard:
+            self.dashboard.hide()
+        if self.mini:
+            try:
+                # Keep the user's compact square so dismissing a prompt restores
+                # the exact size and position they chose.
+                if abs(self.mini.width - self.mini.height) <= 24:
+                    self._save_window_geometry("floating", self.mini, force=True)
+                height = CHECKIN_HEIGHT if self.panel and self.panel.get("rating_due") else CHECKIN_SIMPLE_HEIGHT
+                self.mini.resize(CHECKIN_WIDTH, height)
+                self.mini.show()
+                self._queue_mini_shape()
+            except Exception:
+                pass
+
+    def _collapse_mini(self) -> None:
+        if self.mini:
+            try:
+                compact = _geometry(
+                    self.db.get_setting("floating_geometry", {}),
+                    (DEFAULT_MINI_SIZE, DEFAULT_MINI_SIZE, 42, 80),
+                )
+                self.mini.resize(compact[0], compact[1])
+                self._queue_mini_shape()
+            except Exception:
+                pass
+
+    def resize_mini(self, size: int) -> None:
+        """Resize the frameless compact timer while keeping it square."""
+        with self.lock:
+            if self.panel or not self.mini:
+                return
+            side = max(160, min(600, int(size)))
+            self.mini.resize(side, side)
+            self._queue_mini_shape()
+
+    def save_mini_size(self) -> None:
+        with self.lock:
+            if not self.panel:
+                self._save_window_geometry("floating", self.mini)
+
+    def get_history(self, task_id: int | None = None) -> list[dict[str, Any]]:
+        with self.lock:
+            rows = self.db.session_history(task_id=task_id)
+            now = utc_iso()
+            result = []
+            for row in rows:
+                ratings_focus = [n["focus_rating"] for n in row["notes"] if n["focus_rating"] is not None]
+                ratings_difficulty = [n["difficulty_rating"] for n in row["notes"] if n["difficulty_rating"] is not None]
+                tasks = [{
+                    **task,
+                    "period": format_period(task["started_at"], task["ended_at"] or now),
+                } for task in row["tasks"]]
+                notes = [{
+                    **note,
+                    "period": format_period(note["start_at"], note["end_at"] or note["start_at"]),
+                    "time": format_local(note["created_at"]).split(", ", 1)[-1],
+                } for note in row["notes"]]
+                result.append({
+                    **row, "tasks": tasks, "notes": notes,
+                    "period": format_period(row["started_at"], row["ended_at"] or now),
+                    "focus": round(sum(ratings_focus) / len(ratings_focus), 1) if ratings_focus else None,
+                    "difficulty": round(sum(ratings_difficulty) / len(ratings_difficulty), 1) if ratings_difficulty else None,
+                    "active": duration_text(row["active_seconds"]),
+                })
+            return result
+
+    def get_analytics(self, range_key: str = "7d") -> dict[str, Any]:
+        with self.lock:
+            return self.db.task_time_analytics(range_key)
+
+    def get_day_timeline(self, local_date: str | None = None) -> dict[str, Any]:
+        with self.lock:
+            data = self.db.day_timeline(local_date)
+            for segment in data["segments"]:
+                segment["period"] = format_period(segment["started_at"], segment["ended_at"])
+            return data
+
+    def update_checkin(self, checkin_id: int, note: str, focus: int | None, difficulty: int | None) -> dict[str, Any]:
+        note, _ = trim_words(note or "", NOTE_WORD_LIMIT)
+        with self.lock:
+            self.db.update_check_in(checkin_id, note, focus, difficulty)
+        return {"ok": True}
+
+    def update_note(self, kind: str, note_id: int, note: str, focus: int | None, difficulty: int | None) -> dict[str, Any]:
+        note, _ = trim_words(note or "", NOTE_WORD_LIMIT)
+        with self.lock:
+            if kind == "checkin":
+                self.db.update_check_in(note_id, note, focus, difficulty)
+            elif kind == "wrapup":
+                self.db.update_wrapup(note_id, note)
+            else:
+                return {"error": "Unknown note type"}
+        return {"ok": True}
+
+    def save_settings(self, rating_minutes: int, always_on_top: bool, startup_enabled: bool) -> dict[str, Any]:
+        with self.lock:
+            self.rating_minutes = max(1, min(1440, int(rating_minutes)))
+            self.always_on_top = bool(always_on_top)
+            self.startup_enabled = bool(startup_enabled)
+            self.db.set_setting("rating_minutes", self.rating_minutes)
+            self.db.set_setting("always_on_top", self.always_on_top)
+            self.db.set_setting("startup_enabled", self.startup_enabled)
+            self.timer.set_rating_cadence(self.rating_minutes * 60)
+            if self.mini:
+                self.mini.on_top = self.always_on_top
+            try:
+                set_startup_enabled(self.startup_enabled)
+                message = "Settings saved"
+            except OSError:
+                message = "Settings saved; Windows startup could not be updated"
+            self.push_state()
+            return {"message": message}
+
+    def export_data(self) -> dict[str, Any]:
+        if not self.dashboard:
+            return {"message": "Dashboard is not available"}
+        selected = self.dashboard.create_file_dialog(webview.FOLDER_DIALOG)
+        if not selected:
+            return {}
+        folder = Path(selected[0] if isinstance(selected, (list, tuple)) else selected)
+        with self.lock:
+            result = export_data(self.db, folder)
+        return {"message": f"Exported to {result.parent}"}
+
+    def show_dashboard(self, view: str = "today") -> None:
+        self._mini_hidden = False
+        if self.mini:
+            self.mini.hide()
+        if self.dashboard:
+            self.dashboard.show()
+            self.dashboard.restore()
+            if self._ready["dashboard"]:
+                self.dashboard.evaluate_js(f"setView({json.dumps(view)})")
+
+    def show_mini(self) -> None:
+        self._mini_hidden = False
+        if self.dashboard:
+            self.dashboard.hide()
+        if self.mini:
+            self.mini.show()
+            self.mini.restore()
+            self._queue_mini_shape()
+        if self.current_checkpoint_id and not self.panel:
+            self._show_periodic(self.current_checkpoint_id)
+
+    def hide_to_tray(self) -> None:
+        self._save_window_geometry("floating", self.mini)
+        self._mini_hidden = True
+        if self.mini:
+            self.mini.hide()
+        if self.bridge:
+            self.bridge.notify(
+                "Focus Timer is still here",
+                "Double-click the tray icon or open the desktop shortcut to show the timer.",
+            )
+
+    def on_suspend(self) -> None:
+        with self.lock:
+            if self.session_id and self.timer.pause(True):
+                self.pause_id = self.db.begin_pause(self.session_id, "sleep")
+                self.db.lifecycle("sleep", self.session_id)
+
+    def on_resume(self) -> None:
+        with self.lock:
+            if self.session_id and self.timer.resume(automatic_only=True):
+                if self.pause_id:
+                    self.db.end_pause(self.pause_id)
+                self.pause_id = None
+                self.db.lifecycle("wake", self.session_id)
+                self.push_state()
+
+    def on_shutdown(self) -> None:
+        with self.lock:
+            if self.session_id:
+                self.stop_session("system_shutdown")
+
+    def quit_app(self) -> None:
+        with self.lock:
+            if self._closing:
+                return
+            self._closing = True
+            self._save_window_geometry("floating", self.mini)
+            self._save_window_geometry("dashboard", self.dashboard)
+            if self.session_id:
+                self.db.end_session(self.session_id, "app_exit")
+            if self._panel_timer:
+                self._panel_timer.cancel()
+            if self._shape_timer:
+                self._shape_timer.cancel()
+            if self.bridge:
+                self.bridge.close()
+            self.db.lifecycle("app_exited")
+            self.db.close()
+        for window in (self.dashboard, self.mini):
+            if window:
+                try:
+                    window.destroy()
+                except Exception:
+                    pass
+
+
+class Api:
+    """Small explicit bridge; never expose WebView window objects to JavaScript."""
+
+    def __init__(self, controller: FocusTimerController) -> None:
+        self._controller = controller
+
+    def get_state(self): return self._controller.get_state()
+    def set_duration(self, seconds): return self._controller.set_duration(seconds)
+    def toggle_session(self): return self._controller.toggle_session()
+    def mini_toggle(self): return self._controller.mini_toggle()
+    def start_session(self): return self._controller.start_session()
+    def stop_session(self): return self._controller.stop_session()
+    def pause_resume(self): return self._controller.pause_resume()
+    def select_task(self, task_id): return self._controller.select_task(task_id)
+    def add_task(self, name, color=None): return self._controller.add_task(name, color)
+    def update_task(self, task_id, name, color): return self._controller.update_task(task_id, name, color)
+    def rename_task(self, task_id, name): return self._controller.rename_task(task_id, name)
+    def archive_task(self, task_id): return self._controller.archive_task(task_id)
+    def dismiss_panel(self): return self._controller.dismiss_panel()
+    def save_panel(self, note, focus=None, difficulty=None): return self._controller.save_panel(note, focus, difficulty)
+    def get_history(self, task_id=None): return self._controller.get_history(task_id)
+    def get_analytics(self, range_key="7d"): return self._controller.get_analytics(range_key)
+    def get_day_timeline(self, local_date=None): return self._controller.get_day_timeline(local_date)
+    def update_checkin(self, checkin_id, note, focus=None, difficulty=None):
+        return self._controller.update_checkin(checkin_id, note, focus, difficulty)
+    def update_note(self, kind, note_id, note, focus=None, difficulty=None):
+        return self._controller.update_note(kind, note_id, note, focus, difficulty)
+    def save_settings(self, rating_minutes, always_on_top, startup_enabled):
+        return self._controller.save_settings(rating_minutes, always_on_top, startup_enabled)
+    def export_data(self): return self._controller.export_data()
+    def show_dashboard(self, view="today"): return self._controller.show_dashboard(view)
+    def show_mini(self): return self._controller.show_mini()
+    def resize_mini(self, size): return self._controller.resize_mini(size)
+    def save_mini_size(self): return self._controller.save_mini_size()
+
+
+def _enable_dpi_awareness() -> None:
+    try:
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+    except (AttributeError, OSError):
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except (AttributeError, OSError):
+            pass
+
+
+def main() -> None:
+    _enable_dpi_awareness()
+    instance = SingleInstance()
+    if instance.already_running:
+        instance.signal_show()
+        instance.close()
+        return
+
+    db = FocusDatabase()
+    controller = FocusTimerController(db)
+    api = Api(controller)
+    old_mini = _geometry(
+        db.get_setting("floating_geometry", {}),
+        (DEFAULT_MINI_SIZE, DEFAULT_MINI_SIZE, 42, 80),
+    )
+    # The old Tk version persisted a wide strip. Start this redesign as the
+    # requested unobtrusive square while retaining a sensible screen position.
+    keep_square = abs(old_mini[0] - old_mini[1]) <= 24 and 150 <= old_mini[0] <= 600
+    old_default = old_mini[0] == 196 and old_mini[1] == 196
+    mini_width = old_mini[0] if keep_square and not old_default else DEFAULT_MINI_SIZE
+    mini_height = old_mini[1] if keep_square and not old_default else DEFAULT_MINI_SIZE
+    if old_default:
+        db.set_setting("floating_geometry", {
+            "width": mini_width, "height": mini_height, "x": old_mini[2], "y": old_mini[3],
+        })
+    dashboard_geometry = _geometry(db.get_setting("dashboard_geometry", {}), (1180, 760, 150, 70))
+
+    mini = webview.create_window(
+        "Focus Timer", _ui_file("mini.html"), js_api=api,
+        width=mini_width, height=mini_height, x=old_mini[2], y=old_mini[3],
+        min_size=(160, 160), resizable=True, frameless=True, easy_drag=False,
+        transparent=True, shadow=False, on_top=controller.always_on_top,
+        background_color="#090e18", text_select=False,
+    )
+    dashboard = webview.create_window(
+        "Focus Timer · Observe and improve", _ui_file("dashboard.html"), js_api=api,
+        width=dashboard_geometry[0], height=dashboard_geometry[1],
+        x=dashboard_geometry[2], y=dashboard_geometry[3], min_size=(720, 520),
+        resizable=True, hidden=True, background_color="#070a12", text_select=True,
+    )
+    assert mini and dashboard
+    controller.attach_windows(mini, dashboard)
+    instance.watch(controller.show_mini)
+    try:
+        webview.start(
+            controller.started, gui="edgechromium", debug=False,
+            # The UI is bundled and all durable state lives in SQLite. An
+            # ephemeral WebView profile prevents old HTML/CSS from surviving
+            # an app upgrade and showing a stale floating layout.
+            private_mode=True,
+        )
+    finally:
+        instance.close()
+        if not controller._closing:
+            controller.quit_app()
+
+
+if __name__ == "__main__":
+    main()
