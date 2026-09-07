@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sqlite3
+from contextlib import closing
 from datetime import date, datetime, time as datetime_time, timedelta
 from pathlib import Path
 from typing import Any
@@ -11,7 +12,7 @@ from typing import Any
 from .timeutil import local_context, local_day_bounds, parse_utc, utc_iso
 
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 CORE_TASKS = ("Job Apps", "LeetCode", "ARENA", "Codex")
 CORE_TASK_COLORS = {
     "Job Apps": "#ff6f7e",
@@ -58,7 +59,18 @@ class FocusDatabase:
         stamp = datetime.now().strftime("%Y-%m-%d")
         destination = backup_dir / f"focus_timer-{stamp}.db"
         if not destination.exists():
-            shutil.copy2(self.path, destination)
+            with closing(sqlite3.connect(self.path)) as source, closing(sqlite3.connect(destination)) as target:
+                source.backup(target)
+        with closing(sqlite3.connect(self.path)) as source:
+            try:
+                version = source.execute('SELECT version FROM schema_meta').fetchone()[0]
+            except sqlite3.OperationalError:
+                version = 0
+            if version < SCHEMA_VERSION:
+                migration_backup = backup_dir / f'focus_timer-{stamp}-pre-v{version}.db'
+                if not migration_backup.exists():
+                    with closing(sqlite3.connect(migration_backup)) as target:
+                        source.backup(target)
         backups = sorted(backup_dir.glob("focus_timer-*.db"), reverse=True)
         for old in backups[7:]:
             old.unlink(missing_ok=True)
@@ -132,6 +144,15 @@ class FocusDatabase:
                 entity_id INTEGER NOT NULL, before_json TEXT NOT NULL,
                 after_json TEXT NOT NULL, revised_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS distractions(
+                id INTEGER PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                active INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE IF NOT EXISTS jots(
+                id INTEGER PRIMARY KEY, text TEXT NOT NULL, created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL, task_id INTEGER REFERENCES tasks(id),
+                task_name TEXT NOT NULL, task_color TEXT NOT NULL
+            );
             """
         )
         row = self.conn.execute("SELECT version FROM schema_meta LIMIT 1").fetchone()
@@ -145,6 +166,10 @@ class FocusDatabase:
             if row[0] < SCHEMA_VERSION:
                 self.conn.execute("UPDATE schema_meta SET version=?", (SCHEMA_VERSION,))
         now = utc_iso()
+        if 'distraction_id' not in [r[1] for r in self.conn.execute('PRAGMA table_info(check_ins)')]:
+            self.conn.execute('ALTER TABLE check_ins ADD COLUMN distraction_id INTEGER REFERENCES distractions(id)')
+        for name in ('Music', 'Past events', 'Phone', 'Idea'):
+            self.conn.execute('INSERT OR IGNORE INTO distractions(name) VALUES (?)', (name,))
         for name in CORE_TASKS:
             self.conn.execute(
                 "INSERT OR IGNORE INTO tasks(name,task_group,built_in,color,created_at,updated_at) VALUES (?,?,?,?,?,?)",
@@ -579,7 +604,7 @@ class FocusDatabase:
 
             notes: list[dict[str, Any]] = []
             for row in self.conn.execute(
-                "SELECT id,note,focus_rating,difficulty_rating,window_start start_at,window_end end_at,created_at,updated_at "
+                "SELECT id,note,focus_rating,difficulty_rating,distraction_id,window_start start_at,window_end end_at,created_at,updated_at "
                 "FROM check_ins WHERE session_id=? ORDER BY window_end", (sid,),
             ):
                 item = dict(row); item["kind"] = "checkin"; notes.append(item)
@@ -765,7 +790,8 @@ class FocusDatabase:
             raise ValueError("Check-in not found.")
         new_start = window_start or old["window_start"]
         new_end = window_end or old["window_end"]
-        self._validate_period(new_start, new_end)
+        if parse_utc(new_end) < parse_utc(new_start):
+            raise ValueError('End time cannot be before start time.')
         now = utc_iso()
         self.conn.execute(
             "INSERT INTO check_in_revisions(check_in_id,previous_note,previous_focus_rating,previous_difficulty_rating,revised_at) VALUES (?,?,?,?,?)",
@@ -775,6 +801,8 @@ class FocusDatabase:
             "UPDATE check_ins SET note=?,focus_rating=?,difficulty_rating=?,window_start=?,window_end=?,updated_at=? WHERE id=?",
             (note.strip(), focus, difficulty, new_start, new_end, now, check_in_id),
         )
+        if focus is None or focus == 5:
+            self.conn.execute('UPDATE check_ins SET distraction_id=NULL WHERE id=?',(check_in_id,))
         after = dict(self.conn.execute("SELECT * FROM check_ins WHERE id=?", (check_in_id,)).fetchone())
         self._record_history_revision("check_in", check_in_id, dict(old), after)
         self.conn.commit()

@@ -1,4 +1,4 @@
-# Focus Timer
+# Shuchu · Observe and improve
 
 A warm, local-first Windows focus timer. Its responsive WebView2 interface stays sharp at Windows display scaling, while the timer keeps repeating without waiting for a check-in and stores exact task/pause periods in analysis-friendly SQLite.
 
@@ -24,6 +24,14 @@ The app stores its live data in `%LOCALAPPDATA%\FocusTimer\focus_timer.db`. Set 
 Focus (1–5) and difficulty (1–10) appear only when the configured active-time cadence is due (90 minutes by default), and may still be left blank. Custom tasks can be created or edited with a chosen color theme; that color follows the task through the mini timer, dashboard, timeline, and exports.
 
 ## History, edits, and export
+
+Today defaults to local midnight–Present. Its From/To controls are remembered as hours, not fixed dates; Present advances with the clock. All Today notes, ratings, charts, task reminders, and time totals use that same range. Notes and rating samples are included by the observation end time; active task periods are clipped to the range and pauses are excluded. Calendar timestamps in storage never move.
+
+Effective time is the sum of active seconds covered by a focus rating, multiplied by focus/5. Unrated time is reported separately. This is a self-review estimate, not an objective productivity measurement. Overlapping edited observations never count the same active second twice.
+
+Heatmaps have independent 1-month (30 days), 3-month (90 days), 1-year (365 days), and all-time ranges. Attendance percentages use every calendar day in the selected range, including today. Best-focus and hardest-day metrics use mean recorded ratings, with sample counts. A check-in spanning tasks is attributed to the task with most active time in its observation window.
+
+Use the pencil on the mini timer to jot a thought of any length. A due check-in waits while a jot is open. Jots retain the timestamp and task snapshot from when the jot was opened; find them in the Jots tab. The Keep draft action retains text until this app instance exits. Distractions are optional for focus 1–4 and can be added or renamed in Settings.
 
 History includes every timer session, even sessions with no notes. Select one local-calendar day, optionally filter by task, and see the full date in every session row. Each row keeps a dedicated task timeline, a readable Notes column, and every individual focus/difficulty sample. Internal checkpoint and wrap-up records do not become extra history rows. History then shows a range-selectable task-share chart and the existing twelve-week activity grids. Paused and sleep time are excluded from task totals.
 

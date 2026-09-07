@@ -27,6 +27,11 @@ body{-webkit-font-smoothing:antialiased;text-rendering:geometricPrecision}
 .controls button:hover{filter:brightness(1.16);transform:translateY(-1px)}
 .controls button:disabled{opacity:.38;transform:none}
 .controls svg{width:13px;height:13px}
+.controls{gap:6px}
+#distractionRow{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:10px;margin-top:5px}
+#distractionRow[hidden]{display:none}
+#distractionRow select{min-width:0;flex:1;border:1px solid var(--line);border-radius:6px;background:#152139;color:white;font:10px 'Segoe UI';padding:3px}
+.jot-mode textarea{flex:1;min-height:100px;overflow:auto}
 .corner-mark{position:absolute;width:7px;height:7px;pointer-events:none;opacity:.42;z-index:3}.corner-mark.top-left{left:3px;top:3px;border-left:1px solid rgba(255,255,255,.72);border-top:1px solid rgba(255,255,255,.72)}.corner-mark.top-right{right:3px;top:3px;border-right:1px solid rgba(255,255,255,.72);border-top:1px solid rgba(255,255,255,.72)}.corner-mark.bottom-left{left:3px;bottom:3px;border-left:1px solid rgba(255,255,255,.72);border-bottom:1px solid rgba(255,255,255,.72)}.corner-mark.bottom-right{right:3px;bottom:3px;border-right:1px solid rgba(255,255,255,.72);border-bottom:1px solid rgba(255,255,255,.72)}
 .corner-mark.bottom-right{display:none}
 .controls button:active,.controls button.pressed{transform:scale(.92);filter:brightness(1.16)}

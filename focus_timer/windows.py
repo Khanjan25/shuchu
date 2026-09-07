@@ -99,6 +99,8 @@ def window_work_area(window) -> tuple[int, int, int, int]:
     user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
     user32.MonitorFromWindow.restype = wintypes.HANDLE
     monitor = user32.MonitorFromWindow(hwnd, 2)  # MONITOR_DEFAULTTONEAREST
+    user32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(MONITORINFO)]
+    user32.GetMonitorInfoW.restype = wintypes.BOOL
     info = MONITORINFO(); info.cbSize = ctypes.sizeof(info)
     if not monitor or not user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
         return (0, 0, int(user32.GetSystemMetrics(0)), int(user32.GetSystemMetrics(1)))
@@ -191,7 +193,7 @@ class NativeWindowsBridge:
                     self.dispatch(self.on_show)
                 elif lparam == WM_RBUTTONUP:
                     menu = user32.CreatePopupMenu()
-                    user32.AppendMenuW(menu, MF_STRING, 1, "Show Focus Timer")
+                    user32.AppendMenuW(menu, MF_STRING, 1, "Show Shuchu")
                     user32.AppendMenuW(menu, MF_STRING, 2, "Quit and end session")
                     point = wintypes.POINT()
                     user32.GetCursorPos(ctypes.byref(point))
@@ -249,8 +251,13 @@ class NativeWindowsBridge:
         nid.uID = 1
         nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP
         nid.uCallbackMessage = WM_TRAY
-        nid.hIcon = ctypes.windll.user32.LoadIconW(None, ctypes.c_void_p(IDI_APPLICATION))
-        nid.szTip = "Focus Timer"
+        user32 = ctypes.windll.user32
+        if not getattr(self, '_brand_icon', None):
+            user32.LoadImageW.argtypes = [wintypes.HINSTANCE,wintypes.LPCWSTR,wintypes.UINT,ctypes.c_int,ctypes.c_int,wintypes.UINT]
+            user32.LoadImageW.restype = wintypes.HANDLE
+            self._brand_icon = user32.LoadImageW(None,str(Path(__file__).parent/'ui'/'shuchu.ico'),1,32,32,0x10)
+        nid.hIcon = self._brand_icon or user32.LoadIconW(None, ctypes.c_void_p(IDI_APPLICATION))
+        nid.szTip = "Shuchu · Observe and improve"
         if message:
             nid.uFlags |= NIF_INFO
             nid.szInfoTitle = title[:63]

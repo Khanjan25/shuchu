@@ -7,5 +7,6 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 & $python -m PyInstaller --noconfirm --clean --windowed --onedir --name 'Focus Timer' `
+    --icon '.\focus_timer\ui\shuchu.ico' `
     --add-data '.\focus_timer\ui;focus_timer\ui' .\run_focus_timer.py
 Write-Host "Built: $PWD\dist\Focus Timer\Focus Timer.exe"

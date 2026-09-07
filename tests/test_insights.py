@@ -1,0 +1,74 @@
+import unittest
+import uuid
+from pathlib import Path
+from datetime import datetime, timedelta
+from focus_timer.database import FocusDatabase
+from focus_timer.insights import today, heatmaps, samples
+from focus_timer.timeutil import utc_iso
+from focus_timer.app import FocusTimerController
+
+
+class InsightsTests(unittest.TestCase):
+    def setUp(self):
+        self.root=Path.cwd()/'.test-runtime'/uuid.uuid4().hex
+        self.root.mkdir(parents=True)
+        self.db=FocusDatabase(self.root/'test.db')
+        self.midnight=datetime.combine(datetime.now().date(),datetime.min.time()).astimezone()
+        self.now=self.midnight+timedelta(hours=13,minutes=22)
+    def tearDown(self):
+        self.db.close()
+    def stamp(self,h):return utc_iso(self.midnight+timedelta(hours=h))
+    def test_midnight_session_does_not_leak_yesterday_notes_or_ratings(self):
+        sid=self.db.add_manual_session(self.stamp(-2),self.stamp(10),1)
+        self.db.add_check_in(sid,self.stamp(-2),self.stamp(-1),'yesterday',1,10)
+        self.db.add_check_in(sid,self.stamp(6),self.stamp(8),'today',5,2)
+        data=today(self.db,self.now)
+        self.assertEqual([n['note'] for n in data['notes']],['today'])
+        self.assertEqual(data['stats']['average_focus'],5)
+        self.assertEqual(data['stats']['longest_session_seconds'],36000)
+        self.db.set_setting('today_range',{'start':6,'end':9})
+        data=today(self.db,self.now)
+        self.assertEqual(data['timeline']['total_seconds'],10800)
+        self.assertEqual(data['stats']['longest_session_seconds'],10800)
+        self.assertEqual(data['stats']['effective_seconds'],7200)
+        self.assertEqual(data['stats']['unrated_seconds'],3600)
+    def test_effective_time_excludes_pauses_and_overlapping_ratings(self):
+        sid=self.db.add_manual_session(self.stamp(6),self.stamp(8),2)
+        self.db.add_check_in(sid,self.stamp(6),self.stamp(8),'full',5,5)
+        self.db.add_check_in(sid,self.stamp(6),self.stamp(7),'overlap',1,9)
+        self.db.conn.execute("INSERT INTO pause_events(session_id,started_at,ended_at,pause_type) VALUES (?,?,?,'manual')",(sid,self.stamp(6),self.stamp(6.5)))
+        self.db.conn.commit()
+        data=today(self.db,self.now)
+        self.assertEqual(data['timeline']['total_seconds'],5400)
+        self.assertEqual(data['stats']['effective_seconds'],5400)
+        self.assertEqual(data['stats']['unrated_seconds'],0)
+    def test_heatmap_range_changes_grid_and_metrics(self):
+        self.db.add_manual_session(self.stamp(-24*40+6),self.stamp(-24*40+8),1,'old',2,9)
+        self.db.add_manual_session(self.stamp(6),self.stamp(7),1,'new',5,3)
+        month=heatmaps(self.db,'30d',self.now)
+        quarter=heatmaps(self.db,'90d',self.now)
+        self.assertEqual(month['heatmap_days'],30)
+        self.assertEqual(quarter['heatmap_days'],90)
+        self.assertEqual(month['tasks'][0]['metrics']['showed_up'],1)
+        self.assertEqual(quarter['tasks'][0]['metrics']['showed_up'],2)
+        self.assertEqual(month['tasks'][0]['seconds'],3600)
+        self.assertEqual(quarter['tasks'][0]['seconds'],10800)
+    def test_jot_survives_due_checkpoint_and_only_then_presents_it(self):
+        c=FocusTimerController(self.db)
+        c.start_session();c.open_jot()
+        snapshot=c._jot_snapshot['at']
+        c._checkpoint_due(True)
+        self.assertEqual(c.panel['mode'],'jot')
+        c.save_jot('Long thought '+('word '*1000))
+        self.assertEqual(c.panel['mode'],'periodic')
+        self.assertTrue(c.panel['rating_due'])
+        row=c.get_jots()[0]
+        self.assertEqual(row['created_at'],snapshot)
+        self.assertGreater(len(row['text'].split()),1000)
+        c.stop_session()
+    def test_jot_without_checkpoint_does_not_invent_one(self):
+        c=FocusTimerController(self.db);c.open_jot();c.save_jot('idea')
+        self.assertIsNone(c.panel)
+        self.assertEqual(self.db.conn.execute('SELECT count(*) FROM timer_checkpoints').fetchone()[0],0)
+
+if __name__=='__main__':unittest.main()

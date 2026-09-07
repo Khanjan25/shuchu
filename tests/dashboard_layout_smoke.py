@@ -45,6 +45,8 @@ class PreviewApi:
     def get_day_timeline(self, *_): return {"total_seconds": 0, "segments": []}
     def get_today_data(self):
         return {
+            "range": {"start": 0, "end": "present", "current_hour": 13},
+            "missing_core": [],
             "timeline": {"total_seconds": 13500, "segments": [
                 {"task_id": 1, "name": "Job Apps", "color": "#ff6f7e", "start_seconds": 28800, "end_seconds": 34200, "period": "8:00 AM–9:30 AM · 1 hr 30 min"},
                 {"task_id": 2, "name": "LeetCode", "color": "#ffb44a", "start_seconds": 36000, "end_seconds": 41400, "period": "10:00 AM–11:30 AM · 1 hr 30 min"},
@@ -60,6 +62,7 @@ class PreviewApi:
                 {"time":"1:15 PM","seconds":47700,"focus":3,"difficulty":8,"task":"ARENA","color":"#a879ff"},
             ],
             "stats": {"average_focus": 4.0, "average_difficulty": 6.0,
+                      "effective_seconds": 10800, "unrated_seconds": 0,
                       "longest_session_seconds": 5400,
                       "most_worked_task": {"name":"LeetCode","seconds":5400}},
         }
@@ -68,6 +71,8 @@ class PreviewApi:
     def update_task(self, *_): return {"ok": True}
     def archive_task(self, *_): return {"ok": True}
     def save_settings(self, minutes, *_): return {"message": "Settings saved", "rating_minutes": minutes}
+    def get_heatmaps(self, *_): return {"tasks": [], "heatmap_start": "2026-08-04", "heatmap_days": 30}
+    def get_rating_history(self, *_): return []
 
 
 def main() -> None:

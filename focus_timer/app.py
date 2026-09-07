@@ -220,6 +220,7 @@ class FocusTimerController:
                 "startup_enabled": self.startup_enabled, "panel": self.panel,
                 "task_color_palette": list(TASK_COLOR_PALETTE),
                 "database_path": str(self.db.path),
+                "distractions": [dict(r) for r in self.db.conn.execute('SELECT * FROM distractions WHERE active=1 ORDER BY id')],
             }
 
     def push_state(self, target: str | None = None) -> None:
@@ -365,6 +366,8 @@ class FocusTimerController:
         checkpoint = self.db.add_checkpoint(self.session_id, utc_iso(), rating_due)
         self.current_checkpoint_id = checkpoint
         self.current_rating_due = self.current_rating_due or rating_due
+        if self.panel and self.panel['mode'] == 'jot':
+            return
         if self._mini_hidden:
             if self.bridge:
                 self.bridge.notify("How are we doing?", "A check-in is ready. The timer is still running.")
@@ -386,6 +389,9 @@ class FocusTimerController:
         self.push_state("mini")
 
     def _show_wrapup(self, segment: dict[str, Any]) -> None:
+        if self.panel and self.panel['mode']=='jot':
+            self.queued_wrapup = segment
+            return
         self.wrapup_segment = segment
         self.panel = {
             "mode": "wrapup", "title": f"Wrap up {segment['task_name']}?",
@@ -412,13 +418,16 @@ class FocusTimerController:
 
     def dismiss_panel(self) -> None:
         with self.lock:
+            if self.panel and self.panel['mode'] == 'jot':
+                self._finish_jot()
+                return
             if self.panel and self.panel["mode"] == "periodic" and self.current_checkpoint_id:
                 self.db.resolve_checkpoint(self.current_checkpoint_id, "deferred")
                 self.current_checkpoint_id = None
             self._close_panel(True)
             self.push_state()
 
-    def save_panel(self, note: str, focus: int | None, difficulty: int | None) -> dict[str, Any]:
+    def save_panel(self, note: str, focus: int | None, difficulty: int | None, distraction_id=None) -> dict[str, Any]:
         with self.lock:
             note, count = trim_words(note or "", NOTE_WORD_LIMIT)
             if self.panel and self.panel["mode"] == "wrapup":
@@ -439,10 +448,13 @@ class FocusTimerController:
                 self.dismiss_panel()
                 return {"ok": True, "words": 0}
             end = utc_iso()
-            self.db.add_check_in(
+            checkin_id = self.db.add_check_in(
                 self.session_id, self.last_checkin_at or end, end,
                 note, focus_value, difficulty_value,
             )
+            if focus_value is not None and focus_value < 5 and distraction_id:
+                with self.db.conn:
+                    self.db.conn.execute('UPDATE check_ins SET distraction_id=? WHERE id=?', (int(distraction_id),checkin_id))
             self.last_checkin_at = end
             if self.current_checkpoint_id:
                 self.db.resolve_checkpoint(self.current_checkpoint_id, "submitted")
@@ -474,6 +486,8 @@ class FocusTimerController:
                 if abs(self.mini.width - self.mini.height) <= 24:
                     self._save_window_geometry("floating", self.mini, force=True)
                 height = CHECKIN_HEIGHT if self.panel and self.panel.get("rating_due") else CHECKIN_SIMPLE_HEIGHT
+                if self.panel and self.panel['mode']=='jot':
+                    height = 218
                 current = (self.mini.width, self.mini.height, self.mini.x, self.mini.y)
                 target = (CHECKIN_WIDTH, height)
                 target_x, target_y = _anchored_popup_position(
@@ -556,54 +570,103 @@ class FocusTimerController:
                 segment["period"] = format_period(segment["started_at"], segment["ended_at"])
             return data
 
-    def get_today_data(self) -> dict[str, Any]:
+    def get_today_data(self):
+        from .insights import today
         with self.lock:
-            today = datetime.now().astimezone().date().isoformat()
-            timeline = self.get_day_timeline(today)
-            sessions = self.get_history(local_date=today)
-            task_totals: dict[int, dict[str, Any]] = {}
-            for segment in timeline["segments"]:
-                item = task_totals.setdefault(segment["task_id"], {
-                    "id": segment["task_id"], "name": segment["name"],
-                    "color": segment["color"], "seconds": 0,
-                })
-                item["seconds"] += segment["seconds"]
-            samples: list[dict[str, Any]] = []
-            notes: list[dict[str, Any]] = []
-            for session in sessions:
-                for note in session["notes"]:
-                    if note["note"].strip():
-                        notes.append({**note, "session_id": session["id"]})
-                    if note["kind"] != "checkin" or (
-                        note["focus_rating"] is None and note["difficulty_rating"] is None
-                    ):
-                        continue
-                    moment = parse_utc(note["end_at"])
-                    task = next((task for task in session["tasks"] if
-                                 parse_utc(task["started_at"]) <= moment <=
-                                 parse_utc(task["ended_at"] or utc_iso())), session["tasks"][0])
-                    local = moment.astimezone()
-                    samples.append({
-                        "id": note["id"], "time": note["time"],
-                        "seconds": local.hour * 3600 + local.minute * 60 + local.second,
-                        "focus": note["focus_rating"], "difficulty": note["difficulty_rating"],
-                        "task": task["task_name"], "color": task["color"],
-                    })
-            focus_values = [sample["focus"] for sample in samples if sample["focus"] is not None]
-            difficulty_values = [sample["difficulty"] for sample in samples if sample["difficulty"] is not None]
-            longest = max(sessions, key=lambda row: row["active_seconds"], default=None)
-            most_worked = max(task_totals.values(), key=lambda row: row["seconds"], default=None)
-            return {
-                "date": today, "timeline": timeline, "sessions": sessions,
-                "notes": sorted(notes, key=lambda item: item["created_at"], reverse=True),
-                "samples": sorted(samples, key=lambda item: item["seconds"]),
-                "stats": {
-                    "average_focus": round(sum(focus_values) / len(focus_values), 1) if focus_values else None,
-                    "average_difficulty": round(sum(difficulty_values) / len(difficulty_values), 1) if difficulty_values else None,
-                    "longest_session_seconds": longest["active_seconds"] if longest else 0,
-                    "most_worked_task": most_worked,
-                },
-            }
+            return today(self.db)
+
+    def set_today_range(self, start, end):
+        start = int(start)
+        if not 0 <= start <= 23 or (end != 'present' and not start < int(end) <= 24):
+            raise ValueError('Choose an end after the start.')
+        with self.lock:
+            self.db.set_setting('today_range', {'start': start, 'end': end})
+            return self.get_today_data()
+
+    def get_heatmaps(self, range_key='30d'):
+        from .insights import heatmaps
+        with self.lock:
+            return heatmaps(self.db, range_key)
+
+    def get_rating_history(self, date_from='', date_to=''):
+        from .insights import samples
+        from .timeutil import local_day_bounds
+        with self.lock:
+            start = local_day_bounds(date_from)[0] if date_from else parse_utc('1970-01-01T00:00:00Z')
+            end = local_day_bounds(date_to)[1] if date_to else datetime.now().astimezone()
+            return samples(self.db, start, end)
+
+    def save_distraction(self, name, item_id=None):
+        name = str(name).strip()
+        if not name or len(name)>60:
+            return {'error':'Use a name of 1–60 characters.'}
+        with self.lock:
+            try:
+                with self.db.conn:
+                    if item_id:
+                        self.db.conn.execute('UPDATE distractions SET name=? WHERE id=?',(name,item_id))
+                    else:
+                        self.db.conn.execute('INSERT INTO distractions(name) VALUES (?)',(name,))
+                self.push_state()
+                return {'ok':True}
+            except sqlite3.IntegrityError:
+                return {'error':'That distraction already exists.'}
+
+    def get_jots(self):
+        with self.lock:
+            return [dict(r) for r in self.db.conn.execute('SELECT * FROM jots ORDER BY created_at DESC')]
+
+    def open_jot(self):
+        with self.lock:
+            if self.panel and self.panel['mode']=='jot':
+                return
+            self._jot_previous = self.panel
+            if self._panel_timer:
+                self._panel_timer.cancel()
+            task = self.get_state()['current_task']
+            self._jot_snapshot = {'at':utc_iso(), 'task':task}
+            self.panel = {'mode':'jot','title':'A thought for later','period':task['name'],'rating_due':False}
+            self._expand_mini()
+            self.push_state()
+
+    def save_jot(self, text):
+        with self.lock:
+            if not self.panel or self.panel['mode']!='jot':
+                return {'error':'No jot is open.'}
+            if not str(text).strip():
+                return {'error':'Write a thought first.'}
+            snap=self._jot_snapshot
+            with self.db.conn:
+                self.db.conn.execute('INSERT INTO jots(text,created_at,updated_at,task_id,task_name,task_color) VALUES (?,?,?,?,?,?)',
+                    (text,snap['at'],utc_iso(),snap['task']['id'],snap['task']['name'],snap['task']['color']))
+            self._finish_jot()
+            return {'ok':True}
+
+    def _finish_jot(self):
+        self.panel = None
+        if self.current_checkpoint_id:
+            self._show_periodic(self.current_checkpoint_id)
+        elif getattr(self, '_jot_previous', None):
+            self.panel=self._jot_previous
+            self._expand_mini()
+        elif self.queued_wrapup:
+            segment_id = self.queued_wrapup
+            self.queued_wrapup = None
+            self._show_wrapup(segment_id)
+        else:
+            self._collapse_mini()
+        self._jot_previous=None
+        self.push_state()
+
+    def resize_checkin(self, distracted=False):
+        with self.lock:
+            if self.panel and self.panel['mode']=='periodic' and self.panel.get('rating_due') and self.mini:
+                height = CHECKIN_HEIGHT + (30 if distracted else 0)
+                x,y = _anchored_popup_position((self.mini.width,self.mini.height,self.mini.x,self.mini.y),
+                                               (CHECKIN_WIDTH,height),window_work_area(self.mini))
+                self.mini.resize(CHECKIN_WIDTH,height)
+                self.mini.move(x,y)
+                self._queue_mini_shape()
 
     def update_checkin(self, checkin_id: int, note: str, focus: int | None, difficulty: int | None) -> dict[str, Any]:
         note, _ = trim_words(note or "", NOTE_WORD_LIMIT)
@@ -803,12 +866,20 @@ class Api:
     def rename_task(self, task_id, name): return self._controller.rename_task(task_id, name)
     def archive_task(self, task_id): return self._controller.archive_task(task_id)
     def dismiss_panel(self): return self._controller.dismiss_panel()
-    def save_panel(self, note, focus=None, difficulty=None): return self._controller.save_panel(note, focus, difficulty)
+    def save_panel(self, note, focus=None, difficulty=None, distraction_id=None): return self._controller.save_panel(note, focus, difficulty, distraction_id)
     def get_history(self, task_id=None, local_date=None): return self._controller.get_history(task_id, local_date)
     def get_history_dates(self): return self._controller.get_history_dates()
     def get_analytics(self, range_key="7d"): return self._controller.get_analytics(range_key)
     def get_day_timeline(self, local_date=None): return self._controller.get_day_timeline(local_date)
     def get_today_data(self): return self._controller.get_today_data()
+    def set_today_range(self, start, end): return self._controller.set_today_range(start, end)
+    def get_heatmaps(self, range_key='30d'): return self._controller.get_heatmaps(range_key)
+    def get_rating_history(self, date_from='', date_to=''): return self._controller.get_rating_history(date_from, date_to)
+    def save_distraction(self, name, item_id=None): return self._controller.save_distraction(name, item_id)
+    def open_jot(self): return self._controller.open_jot()
+    def resize_checkin(self, distracted=False): return self._controller.resize_checkin(distracted)
+    def save_jot(self, text): return self._controller.save_jot(text)
+    def get_jots(self): return self._controller.get_jots()
     def update_checkin(self, checkin_id, note, focus=None, difficulty=None):
         return self._controller.update_checkin(checkin_id, note, focus, difficulty)
     def update_note(self, kind, note_id, note, focus=None, difficulty=None, start_local=None, end_local=None):
@@ -866,14 +937,14 @@ def main() -> None:
     dashboard_geometry = _geometry(db.get_setting("dashboard_geometry", {}), (1180, 760, 150, 70))
 
     mini = webview.create_window(
-        "Focus Timer", _ui_file("mini.html"), js_api=api,
+        "Shuchu", _ui_file("mini.html"), js_api=api,
         width=mini_width, height=mini_height, x=old_mini[2], y=old_mini[3],
         min_size=(160, 160), resizable=True, frameless=True, easy_drag=False,
         transparent=True, shadow=False, on_top=controller.always_on_top,
         background_color="#090e18", text_select=False,
     )
     dashboard = webview.create_window(
-        "Focus Timer · Observe and improve", _ui_file("dashboard.html"), js_api=api,
+        "Shuchu · Observe and improve", _ui_file("dashboard.html"), js_api=api,
         width=dashboard_geometry[0], height=dashboard_geometry[1],
         x=dashboard_geometry[2], y=dashboard_geometry[3], min_size=(720, 520),
         resizable=True, hidden=True, background_color="#070a12", text_select=True,

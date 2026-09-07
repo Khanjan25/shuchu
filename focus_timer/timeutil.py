@@ -59,17 +59,16 @@ def format_period_with_date(start: str, end: str) -> str:
 
 
 def local_day_bounds(value: str | date | None = None) -> tuple[datetime, datetime]:
-    local_zone = datetime.now().astimezone().tzinfo
     chosen = date.fromisoformat(value) if isinstance(value, str) else (value or datetime.now().astimezone().date())
-    start = datetime.combine(chosen, time.min, tzinfo=local_zone)
-    end = datetime.combine(chosen + timedelta(days=1), time.min, tzinfo=local_zone)
+    start = datetime.combine(chosen, time.min).astimezone()
+    end = datetime.combine(chosen + timedelta(days=1), time.min).astimezone()
     return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
 
 
 def local_input_to_utc(value: str) -> str:
     parsed = datetime.fromisoformat(value)
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=datetime.now().astimezone().tzinfo)
+        parsed = parsed.astimezone()
     return utc_iso(parsed)
 
 

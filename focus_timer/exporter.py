@@ -18,6 +18,8 @@ EXPORT_TABLES = (
     "lifecycle_events",
     "check_in_revisions",
     "history_revisions",
+    "distractions",
+    "jots",
 )
 
 

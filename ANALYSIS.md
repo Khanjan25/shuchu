@@ -17,6 +17,10 @@ The database is `%LOCALAPPDATA%\FocusTimer\focus_timer.db`. Timestamps are ISO-8
 | `check_in_revisions` | Prior note/rating values retained after a History edit |
 | `history_revisions` | JSON before/after snapshots for session, task-period, and check-in corrections |
 | `settings` | Persisted app preferences as JSON values |
+| `distractions` | Editable distraction categories; referenced by nullable `check_ins.distraction_id` |
+| `jots` | Unlimited separate thoughts with capture UTC time and task name/color snapshot |
+
+Schema v4 retains all existing timestamps. `settings.today_range` stores start hour and end hour or `present`. These are display filters only. Jots never reset a periodic check-in window. A pre-migration SQLite backup includes the WAL contents using SQLite's backup API.
 
 Ratings are nullable. An absent rating means “not recorded,” never zero. Task wrap-ups may overlap periodic check-in windows by design because they answer different questions.
 

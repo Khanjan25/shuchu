@@ -158,6 +158,10 @@ tr:hover td { background:rgba(255,255,255,.025); }
 
 /* Today dashboard: the same focused instrument as the mini timer, with room for reflection. */
 .today-hero { display:grid; grid-template-columns:minmax(390px,.92fr) minmax(440px,1.08fr); gap:18px; margin-bottom:18px; }
+.today-range{margin:0 0 18px}.today-range label{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+.missing-core{margin-top:16px}.missing-core span{display:inline-flex;gap:5px;align-items:center;font-size:11px;margin:0 9px 6px 0}.missing-core i{width:7px;height:7px;border-radius:50%;background:var(--task)}
+#heatRange{width:130px}.heat-metrics{display:flex;gap:14px 24px;flex-wrap:wrap;margin-top:16px;border-top:1px solid var(--line);padding-top:12px}.heat-metrics span{font-size:10px;color:var(--muted)}.heat-metrics b{display:block;font-size:11px;color:var(--ink);margin-top:4px}
+.history-rating-chart{margin-top:22px}.jot-entry{padding:20px;margin-bottom:12px}.jot-entry p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;font-size:14px}.stat-grid{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
 .dashboard-timer { --task:#5278ff; min-height:500px; padding:25px; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:13px; background:radial-gradient(ellipse 88% 64% at 50% 4%,color-mix(in srgb,var(--task) 15%,transparent),transparent 67%),linear-gradient(145deg,rgba(24,35,54,.98),rgba(15,23,37,.98)); border-color:color-mix(in srgb,var(--task) 24%,rgba(255,255,255,.075)); }
 .dashboard-timer:after { background:radial-gradient(circle,color-mix(in srgb,var(--task) 24%,transparent),transparent 68%); }
 .dashboard-timer .ring { width:260px; flex:0 0 auto; }
@@ -167,7 +171,7 @@ tr:hover td { background:rgba(255,255,255,.025); }
 .round-control svg { width:18px;height:18px; }.round-control:hover{transform:translateY(-1px);filter:brightness(1.15)}.round-control:active{transform:scale(.94)}.round-control:disabled{opacity:.35;transform:none}.primary-control{background:var(--task);border-color:transparent;box-shadow:0 8px 24px color-mix(in srgb,var(--task) 30%,transparent)}
 .inline-cycle { width:320px;max-width:100%;padding:11px 13px;border-radius:16px;background:color-mix(in srgb,var(--task) 7%,rgba(5,11,20,.74));border:1px solid color-mix(in srgb,var(--task) 22%,var(--line));position:relative;z-index:1; }
 .inline-cycle-head { display:flex;justify-content:space-between;align-items:center;margin-bottom:7px;font-size:11px; }.inline-cycle-head span{color:var(--muted);font-size:9px}.compact-fields{gap:6px}.compact-fields input{padding:6px;font-size:15px;border-radius:9px}.compact-fields small{font-size:8px;margin-top:3px}
-.today-clock-card { min-height:500px;margin:0;grid-template-columns:minmax(175px,.7fr) minmax(285px,1.3fr);padding:27px; }
+.today-clock-card { min-height:500px;margin:0;grid-template-columns:minmax(0,.7fr) minmax(0,1.3fr);padding:27px; }
 .today-clock-card #dayClock { width:min(360px,100%); }.today-clock-card .clock-copy{position:relative;z-index:1}.today-clock-card .clock-copy h2{font-size:29px}.clock-rating{fill:#97a5bb;font-size:8px;text-anchor:middle}.clock-legend{gap:8px 11px}
 .today-notes-card { padding:23px;margin-bottom:18px; }.section-head{display:flex;justify-content:space-between;align-items:flex-end;gap:18px;margin:26px 0 14px}.today-notes-card .section-head{margin:0 0 13px}.section-head h2{margin:4px 0 0;font-size:24px;letter-spacing:-.03em}
 .today-notes { display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:9px;max-height:260px;overflow:auto; }.today-note{padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.045)}.today-note time{color:var(--blue-2);font-size:10px}.today-note p{margin:6px 0;color:#dce2ed;font-size:12px;line-height:1.45}.today-note span{color:var(--muted);font-size:10px}.empty-note{color:var(--muted);padding:25px;text-align:center;grid-column:1/-1}

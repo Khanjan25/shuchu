@@ -4,7 +4,7 @@ $source = (Resolve-Path '.\dist\Focus Timer').Path
 $installRoot = Join-Path $env:LOCALAPPDATA 'Programs'
 $installDir = Join-Path $installRoot 'FocusTimer'
 $desktop = [Environment]::GetFolderPath('Desktop')
-$shortcutPath = Join-Path $desktop 'Focus Timer.lnk'
+$shortcutPath = Join-Path $desktop 'Shuchu.lnk'
 
 $resolvedRoot = [IO.Path]::GetFullPath($installRoot)
 $resolvedInstall = [IO.Path]::GetFullPath($installDir)
@@ -20,6 +20,7 @@ $shortcut = $shell.CreateShortcut($shortcutPath)
 $shortcut.TargetPath = Join-Path $resolvedInstall 'Focus Timer.exe'
 $shortcut.WorkingDirectory = $resolvedInstall
 $shortcut.Description = 'Local-first focus timer'
+$shortcut.IconLocation = Join-Path $resolvedInstall '_internal\focus_timer\ui\shuchu.ico'
 $shortcut.Save()
 
 Write-Host "Installed: $(Join-Path $resolvedInstall 'Focus Timer.exe')"

@@ -1,0 +1,82 @@
+"""Real WebView exercise with isolated data, including screenshot capture."""
+import base64
+import json
+from pathlib import Path
+import time
+import uuid
+from datetime import datetime,timedelta
+import webview
+from focus_timer.app import FocusTimerController,Api
+from focus_timer.database import FocusDatabase
+from focus_timer.timeutil import utc_iso
+
+def main():
+    root=Path.cwd()/'.test-runtime'/uuid.uuid4().hex
+    db=FocusDatabase(root/'test.db')
+    day=datetime.combine(datetime.now().date(),datetime.min.time()).astimezone()
+    for task,h,focus in [(1,1,4),(2,3,3),(3,5,5)]:
+        db.add_manual_session(utc_iso(day+timedelta(hours=h)),utc_iso(day+timedelta(hours=h+1)),task,'A useful observation from this task.',focus,6)
+    c=FocusTimerController(db)
+    mini=webview.create_window('Shuchu test mini',str(Path.cwd()/'focus_timer/ui/mini.html'),js_api=Api(c),width=180,height=180,frameless=True,hidden=True,easy_drag=False)
+    dash=webview.create_window('Shuchu test dashboard',str(Path.cwd()/'focus_timer/ui/dashboard.html'),js_api=Api(c),width=1280,height=900)
+    c.attach_windows(mini,dash)
+    errors=[]
+    def inspect():
+        try:
+            print('inspect started',flush=True)
+            for _ in range(40):
+                if dash.evaluate_js("!!document.querySelector('#todayFrom') && document.querySelector('#todayFrom').options.length>0"):break
+                time.sleep(.2)
+            assert dash.evaluate_js("document.querySelector('.brand span').textContent")=='Shuchu'
+            print('dashboard initialized',flush=True)
+            assert dash.evaluate_js("document.querySelector('#todayFrom').value")=='0'
+            dash.evaluate_js("document.querySelector('#todayFrom').value='1';document.querySelector('#todayFrom').dispatchEvent(new Event('change'))")
+            time.sleep(.3)
+            assert db.get_setting('today_range',{})['start']==1
+            print('range persisted',flush=True)
+            dash.evaluate_js("setView('history')")
+            time.sleep(.5)
+            assert dash.evaluate_js("document.querySelectorAll('.heat-metrics').length")==4
+            assert dash.evaluate_js("document.querySelector('#historyScatter').querySelectorAll('.chart-point').length")>0
+            dash.evaluate_js("setView('today')")
+            print('history checked',flush=True)
+            time.sleep(.2)
+            from System import Action
+            pending={}
+            def capture():
+                pending['task']=dash.native.webview.CoreWebView2.CallDevToolsProtocolMethodAsync('Page.captureScreenshot','{}')
+            dash.native.webview.BeginInvoke(Action(capture))
+            for _ in range(100):
+                if 'task' in pending and pending['task'].IsCompleted:break
+                time.sleep(.1)
+            assert 'task' in pending and pending['task'].IsCompleted,'Screenshot timed out'
+            encoded=json.loads(str(pending['task'].Result))['data']
+            out=Path.cwd()/'.artifacts';out.mkdir(exist_ok=True)
+            (out/'shuchu-today.png').write_bytes(base64.b64decode(encoded))
+            print('screenshot captured',flush=True)
+            c.start_session();c.open_jot()
+            mini.evaluate_js("document.querySelector('#note').value='Important idea that must survive';")
+            c._checkpoint_due(True)
+            assert mini.evaluate_js("document.querySelector('#note').value")=='Important idea that must survive'
+            assert mini.evaluate_js("document.querySelector('#checkTitle').textContent")=='A thought for later'
+            c.save_jot('Important idea that must survive')
+            assert c.panel['mode']=='periodic'
+            mini.evaluate_js("document.querySelectorAll('#focusOptions button')[2].click()")
+            time.sleep(.2)
+            assert mini.evaluate_js("document.querySelector('#distractionRow').hidden")==False
+            mini.evaluate_js("document.querySelectorAll('#focusOptions button')[4].click()")
+            time.sleep(.2)
+            assert mini.evaluate_js("document.querySelector('#distractionRow').hidden")==True
+            c.stop_session()
+            print('Shuchu UI: persisted range, heatmaps, scatter, jot priority, distraction visibility passed')
+        except BaseException as exc:
+            import traceback
+            traceback.print_exc()
+            errors.append(exc)
+        finally:
+            print('closing test',flush=True)
+            c.quit_app()
+    webview.start(inspect,gui='edgechromium',private_mode=True)
+    if errors:raise errors[0]
+
+if __name__=='__main__':main()
