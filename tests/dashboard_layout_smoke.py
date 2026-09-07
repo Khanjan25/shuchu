@@ -116,7 +116,7 @@ def main() -> None:
             assert metrics["customEditButtons"] == 1 and not metrics["overflow"]
             assert metrics["clockOnToday"] and not metrics["clockInHistory"]
             assert metrics["sections"][:3] == ["Sessions", "Task share", "Task heatmaps"]
-            assert metrics["cycleInTimer"] and metrics["graphs"] == 3
+            assert metrics["cycleInTimer"] and metrics["graphs"] == 1
             assert metrics["dirtyRating"] == "17"
         except BaseException as exc:
             errors.append(exc)

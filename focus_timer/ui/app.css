@@ -182,3 +182,6 @@ tr:hover td { background:rgba(255,255,255,.025); }
 .datetime-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:15px}.datetime-grid input,.segment-edit-row input{width:100%;color:var(--ink);background:#0c1320;border:1px solid rgba(255,255,255,.1);border-radius:11px;padding:9px;outline:0}.history-edit-card{width:min(850px,100%)}.edit-segments{margin-top:22px;border-top:1px solid var(--line);padding-top:17px}.segment-edit-row{display:grid;grid-template-columns:1fr 1.25fr 1.25fr auto;gap:8px;margin:9px 0;align-items:center}.segment-edit-row .secondary{padding:10px 13px}
 @media(max-width:1120px){.today-hero{grid-template-columns:1fr}.today-clock-card{grid-template-columns:1fr 1.2fr}.stat-grid{grid-template-columns:1fr 1fr}}
 @media(max-width:760px){.today-clock-card,.pie-card{grid-template-columns:1fr;text-align:center}.clock-legend{justify-content:center}.insight-grid{grid-template-columns:1fr}.chart-card.scatter-card{grid-column:auto}.stat-grid{grid-template-columns:1fr}.segment-edit-row{grid-template-columns:1fr}.datetime-grid{grid-template-columns:1fr}}
+.combined-chart { grid-column:1/-1; }
+.combined-chart svg { max-height:350px; }
+.combined-chart .chart-head { flex-wrap:wrap;gap:8px; }

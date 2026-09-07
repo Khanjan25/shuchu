@@ -29,6 +29,9 @@ def main():
                 time.sleep(.2)
             assert dash.evaluate_js("document.querySelector('.brand span').textContent")=='Shuchu'
             print('dashboard initialized',flush=True)
+            assert dash.evaluate_js("document.querySelectorAll('#today .chart-card').length")==1
+            assert dash.evaluate_js("!!document.querySelector('#mainJot')")==True
+            assert mini.evaluate_js("getComputedStyle(document.querySelector('#miniStop')).display")=='none'
             assert dash.evaluate_js("document.querySelector('#todayFrom').value")=='0'
             dash.evaluate_js("document.querySelector('#todayFrom').value='1';document.querySelector('#todayFrom').dispatchEvent(new Event('change'))")
             time.sleep(.3)
@@ -37,6 +40,9 @@ def main():
             dash.evaluate_js("setView('history')")
             time.sleep(.5)
             assert dash.evaluate_js("document.querySelectorAll('.heat-metrics').length")==4
+            assert dash.evaluate_js("[...document.querySelectorAll('.heatmap')].every(g=>g.children.length%7===0 && g.lastElementChild.classList.contains('heat-cell'))")
+            assert dash.evaluate_js("document.querySelector('#todayStats').textContent.includes('Rated effective time')")
+            assert dash.evaluate_js("(()=>{let s=Array.from({length:16},(_,i)=>({focus:1+i%5,difficulty:1+i%10,color:'#ffb44a',task:'Test',time:'Test'}));renderScatter(document.querySelector('#historyScatter'),s);return !!document.querySelector('#historyScatter polyline')})()")
             assert dash.evaluate_js("document.querySelector('#historyScatter').querySelectorAll('.chart-point').length")>0
             dash.evaluate_js("setView('today')")
             print('history checked',flush=True)
@@ -54,6 +60,10 @@ def main():
             out=Path.cwd()/'.artifacts';out.mkdir(exist_ok=True)
             (out/'shuchu-today.png').write_bytes(base64.b64decode(encoded))
             print('screenshot captured',flush=True)
+            from focus_timer.windows import apply_app_icon
+            apply_app_icon(dash)
+            time.sleep(.2)
+            assert dash.native.Icon is not None
             c.start_session();c.open_jot()
             mini.evaluate_js("document.querySelector('#note').value='Important idea that must survive';")
             c._checkpoint_due(True)

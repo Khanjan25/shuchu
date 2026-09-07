@@ -32,6 +32,18 @@ TPM_RIGHTBUTTON = 2
 ERROR_ALREADY_EXISTS = 183
 
 
+def apply_app_icon(window):
+    """Set the WinForms host icon as well as the packaged executable icon."""
+    from System import Action
+    from System.Drawing import Icon
+    native = getattr(window, 'native', None)
+    if native is None:
+        return
+    def assign():
+        native.Icon = Icon(str(Path(__file__).parent / 'ui' / 'shuchu.ico'))
+    native.BeginInvoke(Action(assign))
+
+
 def apply_rounded_window(window, radius: int = 20) -> bool:
     """Clip a pywebview WinForms window to a real rounded native region.
 

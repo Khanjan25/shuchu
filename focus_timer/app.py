@@ -21,7 +21,7 @@ from .timeutil import (
     parse_utc, trim_words, utc_iso,
 )
 from .windows import (
-    NativeWindowsBridge, SingleInstance, apply_rounded_window,
+    NativeWindowsBridge, SingleInstance, apply_rounded_window, apply_app_icon,
     set_startup_enabled, window_work_area,
 )
 
@@ -120,6 +120,8 @@ class FocusTimerController:
         dashboard.events.closing += self._dashboard_closing
 
     def started(self) -> None:
+        for window in (self.mini, self.dashboard):
+            apply_app_icon(window)
         self.bridge = NativeWindowsBridge(
             lambda fn: fn(), self.show_mini, self.quit_app,
             self.on_suspend, self.on_resume, self.on_shutdown,
@@ -911,6 +913,7 @@ def _enable_dpi_awareness() -> None:
 
 def main() -> None:
     _enable_dpi_awareness()
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('Shuchu.Desktop')
     instance = SingleInstance()
     if instance.already_running:
         instance.signal_show()

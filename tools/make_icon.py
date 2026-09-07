@@ -1,4 +1,4 @@
-"""Render the Shuchu attention-ring mark as a multi-resolution Windows icon."""
+"""Render a flowing enso brush circle: attention gathered into a quiet center."""
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -12,10 +12,15 @@ g=ImageDraw.Draw(glow)
 g.ellipse((100,65,400,365),fill=(103,123,255,110))
 image=Image.alpha_composite(image,glow.filter(ImageFilter.GaussianBlur(65)))
 draw=ImageDraw.Draw(image)
-draw.arc((103,103,409,409),-70,245,fill='#90a4ff',width=27)
-draw.arc((133,133,379,379),110,290,fill='#536ce8',width=8)
-draw.ellipse((220,220,292,292),fill='#f4f5ff')
-draw.ellipse((355,86,400,131),fill='#b6c2ff')
+import math
+for i in range(520):
+    t=i/519
+    angle=math.radians(-55+325*t)
+    radius=148+5*math.sin(t*math.pi*2)
+    x,y=256+radius*math.cos(angle),256+radius*math.sin(angle)
+    width=6+22*math.sin(math.pi*t)**.65
+    color=(int(110+95*t),int(135+82*t),255,255)
+    draw.ellipse((x-width,y-width,x+width,y+width),fill=color)
 mask=Image.new('L',image.size);ImageDraw.Draw(mask).rounded_rectangle((12,12,500,500),radius=116,fill=255)
 image.putalpha(mask)
 image.save(root/'shuchu.ico',sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])

@@ -50,3 +50,15 @@ The app core is standard-library Python; `pywebview` supplies the local WebView2
 ## Privacy
 
 There is no account, network service, telemetry, or automatic model call. The SQLite database and exports stay on this computer unless you move them.
+# Display refinements
+
+Today uses one rating timeline: solid circles/lines for focus (left scale 1–5),
+and dashed lines/diamonds for difficulty (right scale 1–10). Task colors remain
+the same. History adds a pooled Gaussian-weighted descriptive trend once there
+are at least 12 paired ratings across four difficulty levels; it does not imply
+causation. Heatmap dates run oldest to newest with padding at the beginning so
+today is always the bottom-right cell (rows are not fixed weekdays).
+
+The summary's Total time is rated effective time plus unrated time, not actual
+active duration. The mini stop control is retained in code but hidden by the
+`#miniStop` CSS rule. The main timer retains Stop and includes Jot.

@@ -63,3 +63,4 @@ body{-webkit-font-smoothing:antialiased;text-rendering:geometricPrecision}
 .check-actions .save{background:linear-gradient(135deg,#6888ff,#486bef);border:0;font-weight:650}
 .escape-hint{margin-left:auto;color:#68758a;font-size:8.5px;white-space:nowrap}
 @container (min-width:221px){.compact{grid-template-rows:minmax(70px,1fr) 32px 34px;gap:7px}.ring{height:100%}.time{font-size:clamp(30px,14cqw,48px)}.task-picker,.task-select{height:32px}.task-select{font-size:13px}.controls{height:34px}.controls button{width:34px;height:34px}.controls svg{width:15px;height:15px}}
+#miniStop { display:none; } /* Retain the control and handler for easy restoration. */
