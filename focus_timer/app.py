@@ -194,7 +194,7 @@ class FocusTimerController:
         return [
             {"id": int(row["id"]), "name": row["name"], "group": row["task_group"],
              "built_in": bool(row["built_in"]), "active": bool(row["active"]),
-             "color": row["color"]}
+             "color": row["color"], "timing_mode": row['timing_mode']}
             for row in self.db.tasks()
         ]
 
@@ -205,6 +205,8 @@ class FocusTimerController:
             if current["id"] != self.current_task_id:
                 self.current_task_id = current["id"]
             remaining = self.timer.remaining if self.timer.running else self.configured_interval_seconds
+            if not self.timer.running and current['timing_mode']=='stopwatch':
+                remaining = 0
             if not self.timer.running:
                 status = "Ready when you are"
             elif self.timer.paused:
@@ -214,6 +216,7 @@ class FocusTimerController:
             return {
                 "running": self.timer.running, "paused": self.timer.paused,
                 "remaining": remaining,
+                "timing_mode": current['timing_mode'],
                 "interval_seconds": self.timer.interval_seconds if self.timer.running else self.configured_interval_seconds,
                 "configured_interval_seconds": self.configured_interval_seconds,
                 "status": status, "session_id": self.session_id,
@@ -272,6 +275,8 @@ class FocusTimerController:
             ).fetchone()
             self.last_checkin_at = row[0]
             self.timer.start(self.configured_interval_seconds, rating_seconds)
+            mode=self.db.conn.execute('SELECT timing_mode FROM tasks WHERE id=?',(self.current_task_id,)).fetchone()[0]
+            self.timer.set_mode(mode, reset=True)
             self.push_state()
 
     def stop_session(self, reason: str = "user_stopped") -> dict[str, Any]:
@@ -308,6 +313,8 @@ class FocusTimerController:
                 return
             old = self.db.switch_task(self.session_id, task_id) if self.session_id else None
             self.current_task_id = int(task_id)
+            mode=self.db.conn.execute('SELECT timing_mode FROM tasks WHERE id=?',(task_id,)).fetchone()[0]
+            self.timer.set_mode(mode, reset=mode=='stopwatch')
             self.db.set_setting("current_task_id", self.current_task_id)
             if old:
                 old_dict = dict(old)
@@ -317,19 +324,26 @@ class FocusTimerController:
                     self._show_wrapup(old_dict)
             self.push_state()
 
-    def add_task(self, name: str, color: str | None = None) -> dict[str, Any]:
+    def add_task(self, name: str, color: str | None = None, timing_mode='timer') -> dict[str, Any]:
         with self.lock:
             try:
+                if timing_mode not in ('timer','stopwatch'): raise ValueError('Choose timer or stopwatch')
                 task_id = self.db.add_task(name, color)
+                with self.db.conn:
+                    self.db.conn.execute('UPDATE tasks SET timing_mode=? WHERE id=?',(timing_mode,task_id))
                 self.select_task(task_id)
                 return {"id": task_id}
             except (ValueError, sqlite3.IntegrityError) as exc:
                 return {"error": str(exc)}
 
-    def update_task(self, task_id: int, name: str, color: str) -> dict[str, Any]:
+    def update_task(self, task_id: int, name: str, color: str, timing_mode='timer') -> dict[str, Any]:
         with self.lock:
             try:
+                if timing_mode not in ('timer','stopwatch'): raise ValueError('Choose timer or stopwatch')
                 self.db.update_task(task_id, name, color)
+                with self.db.conn:
+                    self.db.conn.execute('UPDATE tasks SET timing_mode=? WHERE id=?',(timing_mode,task_id))
+                if task_id==self.current_task_id: self.timer.set_mode(timing_mode)
                 self.push_state()
                 return {"ok": True}
             except (ValueError, sqlite3.IntegrityError) as exc:
@@ -368,7 +382,7 @@ class FocusTimerController:
         checkpoint = self.db.add_checkpoint(self.session_id, utc_iso(), rating_due)
         self.current_checkpoint_id = checkpoint
         self.current_rating_due = self.current_rating_due or rating_due
-        if self.panel and self.panel['mode'] == 'jot':
+        if self.panel and (self.panel['mode'] == 'jot' or getattr(self,'_panel_editing',False)):
             return
         if self._mini_hidden:
             if self.bridge:
@@ -382,6 +396,7 @@ class FocusTimerController:
         end = utc_iso()
         self.panel = {
             "mode": "periodic", "title": "How are we doing?",
+            "draft_key": f'checkin-{self.session_id}',
             "period": f"Since your last check-in · {format_period(self.last_checkin_at or end, end)}",
             "rating_due": self.current_rating_due,
         }
@@ -397,6 +412,7 @@ class FocusTimerController:
         self.wrapup_segment = segment
         self.panel = {
             "mode": "wrapup", "title": f"Wrap up {segment['task_name']}?",
+            "draft_key": f"wrapup-{segment['id']}",
             "period": f"Optional note · {format_period(segment['started_at'], segment['ended_at'])}",
             "rating_due": False,
         }
@@ -406,17 +422,26 @@ class FocusTimerController:
     def _schedule_panel_timeout(self, checkpoint_id: int) -> None:
         if self._panel_timer:
             self._panel_timer.cancel()
-        self._panel_timer = threading.Timer(180, lambda: self._timeout_panel(checkpoint_id))
+        self._panel_timer = threading.Timer(600, lambda: self._timeout_panel(checkpoint_id))
         self._panel_timer.daemon = True
         self._panel_timer.start()
 
     def _timeout_panel(self, checkpoint_id: int) -> None:
         with self.lock:
             if self.current_checkpoint_id == checkpoint_id and self.panel and self.panel["mode"] == "periodic":
+                if getattr(self,'_panel_editing',False):
+                    self._schedule_panel_timeout(checkpoint_id)
+                    return
                 self.db.resolve_checkpoint(checkpoint_id, "timed_out")
                 self.current_checkpoint_id = None
                 self._close_panel(True)
                 self.push_state()
+
+    def panel_activity(self, editing=False):
+        with self.lock:
+            self._panel_editing=bool(editing)
+            if self.current_checkpoint_id and self.panel and self.panel['mode']=='periodic':
+                self._schedule_panel_timeout(self.current_checkpoint_id)
 
     def dismiss_panel(self) -> None:
         with self.lock:
@@ -471,11 +496,14 @@ class FocusTimerController:
             self._panel_timer.cancel()
             self._panel_timer = None
         self.panel = None
+        self._panel_editing = False
         self.wrapup_segment = None
         self._collapse_mini()
         if show_queued and self.queued_wrapup:
             segment, self.queued_wrapup = self.queued_wrapup, None
             self._show_wrapup(segment)
+        elif show_queued and self.current_checkpoint_id:
+            self._show_periodic(self.current_checkpoint_id)
 
     def _expand_mini(self) -> None:
         self._mini_hidden = False
@@ -855,6 +883,40 @@ class Api:
     def __init__(self, controller: FocusTimerController) -> None:
         self._controller = controller
 
+    def daily_totals(self, first, last):
+        from .insights import daily_totals
+        with self._controller.lock:
+            try: return {'days':daily_totals(self._controller.db,first,last)}
+            except ValueError as exc: return {'error':str(exc)}
+
+    def shop_records(self):
+        with self._controller.lock:
+            return [dict(r) for r in self._controller.db.conn.execute('SELECT * FROM shop_days ORDER BY opened_at DESC')]
+
+    def open_shop(self, plan, focus=None, difficulty=None):
+        with self._controller.lock:
+            db=self._controller.db
+            if db.conn.execute('SELECT 1 FROM shop_days WHERE closed_at IS NULL').fetchone():
+                return {'error':'Shop is already open. Close it before opening another.'}
+            try:
+                with db.conn:
+                    db.conn.execute('INSERT INTO shop_days(opened_at,plan,opening_focus,expected_difficulty) VALUES (?,?,?,?)',
+                                    (utc_iso(),str(plan),int(focus) if focus else None,int(difficulty) if difficulty else None))
+                return {'ok':True}
+            except (ValueError,sqlite3.IntegrityError) as exc: return {'error':str(exc)}
+
+    def close_shop(self):
+        from .insights import shop_summary
+        with self._controller.lock:
+            db=self._controller.db
+            row=db.conn.execute('SELECT * FROM shop_days WHERE closed_at IS NULL').fetchone()
+            if not row: return {'error':'Shop is not open'}
+            end=utc_iso()
+            summary=shop_summary(db,row['opened_at'],end)
+            with db.conn:
+                db.conn.execute('UPDATE shop_days SET closed_at=?,summary_json=? WHERE id=?',(end,json.dumps(summary),row['id']))
+            return {'ok':True,'summary':summary}
+
     def get_state(self): return self._controller.get_state()
     def set_duration(self, seconds): return self._controller.set_duration(seconds)
     def toggle_session(self): return self._controller.toggle_session()
@@ -863,8 +925,9 @@ class Api:
     def stop_session(self): return self._controller.stop_session()
     def pause_resume(self): return self._controller.pause_resume()
     def select_task(self, task_id): return self._controller.select_task(task_id)
-    def add_task(self, name, color=None): return self._controller.add_task(name, color)
-    def update_task(self, task_id, name, color): return self._controller.update_task(task_id, name, color)
+    def add_task(self, name, color=None, timing_mode='timer'): return self._controller.add_task(name, color, timing_mode)
+    def update_task(self, task_id, name, color, timing_mode='timer'): return self._controller.update_task(task_id, name, color, timing_mode)
+    def panel_activity(self, editing=False): return self._controller.panel_activity(editing)
     def rename_task(self, task_id, name): return self._controller.rename_task(task_id, name)
     def archive_task(self, task_id): return self._controller.archive_task(task_id)
     def dismiss_panel(self): return self._controller.dismiss_panel()

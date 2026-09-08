@@ -12,7 +12,7 @@ from typing import Any
 from .timeutil import local_context, local_day_bounds, parse_utc, utc_iso
 
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 CORE_TASKS = ("Job Apps", "LeetCode", "ARENA", "Codex")
 CORE_TASK_COLORS = {
     "Job Apps": "#ff6f7e",
@@ -153,6 +153,13 @@ class FocusDatabase:
                 updated_at TEXT NOT NULL, task_id INTEGER REFERENCES tasks(id),
                 task_name TEXT NOT NULL, task_color TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS shop_days(
+                id INTEGER PRIMARY KEY, opened_at TEXT NOT NULL, closed_at TEXT,
+                plan TEXT NOT NULL, opening_focus INTEGER CHECK(opening_focus BETWEEN 1 AND 5),
+                expected_difficulty INTEGER CHECK(expected_difficulty BETWEEN 1 AND 10),
+                summary_json TEXT
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS one_open_shop ON shop_days((1)) WHERE closed_at IS NULL;
             """
         )
         row = self.conn.execute("SELECT version FROM schema_meta LIMIT 1").fetchone()
@@ -166,6 +173,8 @@ class FocusDatabase:
             if row[0] < SCHEMA_VERSION:
                 self.conn.execute("UPDATE schema_meta SET version=?", (SCHEMA_VERSION,))
         now = utc_iso()
+        if 'timing_mode' not in [r[1] for r in self.conn.execute('PRAGMA table_info(tasks)')]:
+            self.conn.execute("ALTER TABLE tasks ADD COLUMN timing_mode TEXT NOT NULL DEFAULT 'timer' CHECK(timing_mode IN ('timer','stopwatch'))")
         if 'distraction_id' not in [r[1] for r in self.conn.execute('PRAGMA table_info(check_ins)')]:
             self.conn.execute('ALTER TABLE check_ins ADD COLUMN distraction_id INTEGER REFERENCES distractions(id)')
         for name in ('Music', 'Past events', 'Phone', 'Idea'):

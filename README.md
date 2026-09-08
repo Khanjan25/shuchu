@@ -62,3 +62,25 @@ today is always the bottom-right cell (rows are not fixed weekdays).
 The summary's Total time is rated effective time plus unrated time, not actual
 active duration. The mini stop control is retained in code but hidden by the
 `#miniStop` CSS rule. The main timer retains Stop and includes Jot.
+# Shop, stopwatch tasks, and safe check-ins
+
+Check-ins collapse after ten minutes of inactivity, never while an input is
+focused. Typing saves a session-scoped draft; timeout/dismissal does not discard
+it. Drafts survive popup transitions but not quitting the application.
+
+In Settings, add or edit a custom task and select Timer or Stopwatch. The
+Add Break stopwatch preset opens that editor prefilled. Stopwatch tasks count
+active time upward without periodic checkpoints; pauses still exclude time.
+Returning to a countdown task begins a full cycle, while task-switch wrap-ups
+remain available. Both modes retain the same task-segment storage and analytics.
+
+Open shop stores a plan, opening focus, expected difficulty, and timestamp.
+Close shop stores a summary over that open-to-close interval: average observed
+difficulty and the highest focus-rated task span. These are self-report-based
+estimates, not continuous focus measurements. Shop records do not start or stop
+the timer or redefine calendar dates; an unclosed shop stays open across app
+restarts until explicitly closed. Records export as `shop_days` (schema v5).
+
+History's Time by day chart uses inclusive calendar dates. Total is actual
+tracked active time; rated effective time weights only rated coverage by focus/5.
+Missing days remain empty, and no interpolated curve invents time.

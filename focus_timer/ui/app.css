@@ -185,3 +185,9 @@ tr:hover td { background:rgba(255,255,255,.025); }
 .combined-chart { grid-column:1/-1; }
 .combined-chart svg { max-height:350px; }
 .combined-chart .chart-head { flex-wrap:wrap;gap:8px; }
+.shop-card { padding:18px 22px;margin:0 0 20px; }
+.shop-card h3 { margin:0; }.shop-card details { margin-top:10px; }
+.shop-plan { white-space:pre-wrap; }.shop-record { padding:16px 0;border-top:1px solid #273142; }
+.shop-card summary { cursor:pointer;color:var(--muted); }
+.daily-history { margin:24px 0; }.daily-history .chart-head { flex-wrap:wrap;gap:10px; }
+.daily-scroll { overflow-x:auto; }.daily-scroll svg { height:250px;width:100%; }

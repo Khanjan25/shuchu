@@ -20,6 +20,7 @@ EXPORT_TABLES = (
     "history_revisions",
     "distractions",
     "jots",
+    "shop_days",
 )
 
 

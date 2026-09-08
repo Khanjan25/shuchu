@@ -29,6 +29,13 @@ def main():
                 time.sleep(.2)
             assert dash.evaluate_js("document.querySelector('.brand span').textContent")=='Shuchu'
             print('dashboard initialized',flush=True)
+            assert dash.evaluate_js("!!document.querySelector('#shopAction')")
+            dash.evaluate_js("document.querySelector('#shopAction').click();document.querySelector('#shopPlan').value='Core plan';document.querySelector('#shopFocus').value='4';document.querySelector('#shopDifficulty').value='7';document.querySelector('#saveShop').click()")
+            time.sleep(.3)
+            assert db.conn.execute('SELECT expected_difficulty FROM shop_days WHERE closed_at IS NULL').fetchone()[0]==7
+            dash.evaluate_js("document.querySelector('#shopAction').click()")
+            time.sleep(.3)
+            assert db.conn.execute('SELECT closed_at FROM shop_days').fetchone()[0]
             assert dash.evaluate_js("document.querySelectorAll('#today .chart-card').length")==1
             assert dash.evaluate_js("!!document.querySelector('#mainJot')")==True
             assert mini.evaluate_js("getComputedStyle(document.querySelector('#miniStop')).display")=='none'
@@ -40,6 +47,9 @@ def main():
             dash.evaluate_js("setView('history')")
             time.sleep(.5)
             assert dash.evaluate_js("document.querySelectorAll('.heat-metrics').length")==4
+            assert dash.evaluate_js("document.querySelector('#history .daily-history')!==null")
+            assert dash.evaluate_js("document.querySelector('#dailyBars').querySelectorAll('rect').length")>0
+            assert dash.evaluate_js("Boolean(document.querySelector('.daily-history').compareDocumentPosition(document.querySelector('.heatmap-section-head')) & Node.DOCUMENT_POSITION_FOLLOWING)")
             assert dash.evaluate_js("[...document.querySelectorAll('.heatmap')].every(g=>g.children.length%7===0 && g.lastElementChild.classList.contains('heat-cell'))")
             assert dash.evaluate_js("document.querySelector('#todayStats').textContent.includes('Rated effective time')")
             assert dash.evaluate_js("(()=>{let s=Array.from({length:16},(_,i)=>({focus:1+i%5,difficulty:1+i%10,color:'#ffb44a',task:'Test',time:'Test'}));renderScatter(document.querySelector('#historyScatter'),s);return !!document.querySelector('#historyScatter polyline')})()")
@@ -77,6 +87,17 @@ def main():
             mini.evaluate_js("document.querySelectorAll('#focusOptions button')[4].click()")
             time.sleep(.2)
             assert mini.evaluate_js("document.querySelector('#distractionRow').hidden")==True
+            mini.evaluate_js("document.querySelector('#note').focus();document.querySelector('#note').value='Do not lose this note';document.querySelector('#note').dispatchEvent(new Event('input'));keepCheckin(true)")
+            time.sleep(.3)
+            c._timeout_panel(c.current_checkpoint_id)
+            assert c.panel is not None
+            assert mini.evaluate_js("document.querySelector('#note').value")=='Do not lose this note'
+            mini.evaluate_js("document.querySelector('#note').blur();keepCheckin(true)")
+            time.sleep(.3)
+            c._timeout_panel(c.current_checkpoint_id)
+            assert c.panel is None
+            c._checkpoint_due(True)
+            assert mini.evaluate_js("document.querySelector('#note').value")=='Do not lose this note'
             c.stop_session()
             print('Shuchu UI: persisted range, heatmaps, scatter, jot priority, distraction visibility passed')
         except BaseException as exc:

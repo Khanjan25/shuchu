@@ -101,6 +101,55 @@ def today(db, now=None):
                      'effective_seconds':effective,'unrated_seconds':max(0,total-covered)}}
 
 
+def effective_for_parts(db, parts):
+    effective = 0.0
+    for p in parts:
+        remaining=[(p['a'],p['b'])]
+        for c in db.conn.execute('SELECT * FROM check_ins WHERE session_id=? AND focus_rating IS NOT NULL ORDER BY window_end DESC,id DESC',(p['session_id'],)):
+            a,b=parse_utc(c['window_start']),parse_utc(c['window_end'])
+            for left,right in remaining:
+                effective+=max(0,(min(right,b)-max(left,a)).total_seconds())*c['focus_rating']/5
+            remaining=[q for left,right in remaining for q in db._subtract_pauses(left,right,[(a,b)])]
+    return effective
+
+
+def daily_totals(db, first, last):
+    from datetime import date
+    first,last=date.fromisoformat(first),date.fromisoformat(last)
+    if last<first: raise ValueError('End date must be on or after start date')
+    if (last-first).days>3660: raise ValueError('Choose up to ten years at a time')
+    result=[]
+    now=datetime.now().astimezone()
+    for i in range((last-first).days+1):
+        day=first+timedelta(days=i)
+        a=datetime.combine(day,datetime.min.time()).astimezone()
+        b=min(now,datetime.combine(day+timedelta(days=1),datetime.min.time()).astimezone())
+        parts=active_parts(db,a,b) if b>a else []
+        result.append({'date':day.isoformat(),'total':sum(p['seconds'] for p in parts),
+                       'effective':effective_for_parts(db,parts),'has_data':bool(parts)})
+    return result
+
+
+def shop_summary(db, opened_at, closed_at):
+    a,b=parse_utc(opened_at),parse_utc(closed_at)
+    ratings=samples(db,a,b)
+    difficulties=[s['difficulty'] for s in ratings if s['difficulty'] is not None]
+    candidates=[]
+    for c in db.conn.execute('SELECT * FROM check_ins WHERE window_end>? AND window_end<=? AND focus_rating IS NOT NULL',(opened_at,closed_at)):
+        for p in active_parts(db,max(a,parse_utc(c['window_start'])),min(b,parse_utc(c['window_end']))):
+            if p['session_id']==c['session_id']:
+                candidates.append({'focus':c['focus_rating'],'task_id':p['task_id'],'task':p['name'],'start':utc_iso(p['a']),'end':utc_iso(p['b']),'seconds':p['seconds']})
+    # Combine adjacent equally rated spans of the same task; never bridge a pause.
+    merged=[]
+    for p in sorted(candidates,key=lambda p:p['start']):
+        if merged and all(merged[-1][k]==p[k] for k in ('task_id','focus')) and merged[-1]['end']==p['start']:
+            merged[-1]['end']=p['end'];merged[-1]['seconds']+=p['seconds']
+        else: merged.append(p.copy())
+    best=max(merged,key=lambda p:(p['focus'],p['seconds']),default=None)
+    return {'best_focus_period':best,'actual_difficulty':round(sum(difficulties)/len(difficulties),2) if difficulties else None,
+            'difficulty_samples':len(difficulties)}
+
+
 def heatmaps(db, range_key='30d', now=None):
     now=now or datetime.now().astimezone()
     days={'30d':30,'90d':90,'365d':365}.get(range_key)

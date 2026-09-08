@@ -9,6 +9,44 @@ from focus_timer.app import FocusTimerController
 
 
 class InsightsTests(unittest.TestCase):
+    def test_checkin_timeout_respects_editing_and_ten_minutes(self):
+        c=FocusTimerController(self.db);c.start_session();c._checkpoint_due(True)
+        checkpoint=c.current_checkpoint_id
+        self.assertEqual(c._panel_timer.interval,600)
+        c.panel_activity(True);c._timeout_panel(checkpoint)
+        self.assertEqual(c.current_checkpoint_id,checkpoint)
+        c.panel_activity(False);c._timeout_panel(checkpoint)
+        self.assertIsNone(c.current_checkpoint_id)
+        c.stop_session()
+
+    def test_task_mode_and_shop_records(self):
+        from focus_timer.app import Api
+        c=FocusTimerController(self.db);api=Api(c)
+        task=c.add_task('Break','#53a7ff','stopwatch')['id']
+        c.start_session();self.assertEqual(c.timer.mode,'stopwatch')
+        c.select_task(1);self.assertEqual(c.timer.mode,'timer')
+        self.assertEqual(c.timer.remaining,1800)
+        self.assertEqual(c.panel['mode'],'wrapup');c.stop_session()
+        self.assertTrue(api.open_shop('Plan',3,8)['ok'])
+        self.assertIn('error',api.open_shop('Duplicate',4,6))
+        self.assertTrue(api.close_shop()['ok'])
+        records=api.shop_records();self.assertEqual(records[0]['expected_difficulty'],8)
+        self.assertIsNotNone(records[0]['closed_at'])
+
+    def test_daily_totals_inclusive_no_invented_days(self):
+        from focus_timer.insights import daily_totals,shop_summary
+        sid=self.db.add_manual_session(self.stamp(-23),self.stamp(-22),1,'',5,4)
+        first=(self.midnight-timedelta(days=2)).date().isoformat()
+        last=self.midnight.date().isoformat()
+        days=daily_totals(self.db,first,last)
+        self.assertEqual(len(days),3)
+        self.assertEqual(days[0]['total'],0)
+        self.assertEqual(days[1]['total'],3600)
+        self.assertEqual(days[1]['effective'],3600)
+        summary=shop_summary(self.db,self.stamp(-24),self.stamp(0))
+        self.assertEqual(summary['actual_difficulty'],4)
+        self.assertEqual(summary['best_focus_period']['seconds'],3600)
+
     def setUp(self):
         self.root=Path.cwd()/'.test-runtime'/uuid.uuid4().hex
         self.root.mkdir(parents=True)

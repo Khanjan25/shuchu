@@ -20,6 +20,16 @@ class FakeClock:
 
 
 class ActiveTimerTests(unittest.TestCase):
+    def test_stopwatch_pauses_and_returns_to_full_countdown(self):
+        clock=FakeClock();timer=ActiveTimer(clock)
+        timer.start(30,90);clock.advance(10)
+        timer.set_mode('stopwatch',reset=True);clock.advance(600)
+        self.assertEqual(timer.remaining,600);self.assertEqual(timer.tick(),[])
+        timer.pause();clock.advance(60);self.assertEqual(timer.remaining,600)
+        timer.resume();clock.advance(5);self.assertEqual(timer.remaining,605)
+        timer.set_mode('timer');self.assertEqual(timer.remaining,30)
+        clock.advance(30);self.assertEqual(len(timer.tick()),1)
+
     def setUp(self):
         self.clock = FakeClock()
         self.timer = ActiveTimer(self.clock)

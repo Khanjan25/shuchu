@@ -91,3 +91,12 @@ ORDER BY utc_hour;
 ```
 
 For local-calendar grouping with daylight-saving accuracy, parse UTC timestamps in Python and convert them with the intended local timezone before grouping.
+# Schema v5 additions
+
+`tasks.timing_mode` is `timer` or `stopwatch`; task segments remain unchanged.
+`shop_days` stores `opened_at`, `closed_at`, `plan`, `opening_focus`,
+`expected_difficulty`, and a closure-time `summary_json` snapshot. Shop timestamps
+do not alter local calendar-day attribution. The summary's best focus period is
+inferred from rated check-in coverage; actual difficulty is an arithmetic mean
+of non-null check-in difficulty ratings within the shop interval. Later history
+edits do not rewrite a previously saved closure snapshot.

@@ -26,6 +26,8 @@ class ActiveTimer:
         self.anchor = 0.0
         self.next_checkpoint = float(self.interval_seconds)
         self.next_rating = float(self.rating_seconds)
+        self.mode = 'timer'
+        self.mode_started = 0.0
 
     @property
     def active_elapsed(self) -> float:
@@ -37,6 +39,8 @@ class ActiveTimer:
 
     @property
     def remaining(self) -> int:
+        if self.mode == 'stopwatch':
+            return max(0, int(self.active_elapsed - self.mode_started)) if self.running else 0
         if not self.running:
             return self.interval_seconds
         return max(0, int(round(self.next_checkpoint - self.active_elapsed)))
@@ -96,7 +100,7 @@ class ActiveTimer:
             self.next_rating = float(seconds)
 
     def tick(self) -> list[CheckpointDue]:
-        if not self.running or self.paused:
+        if not self.running or self.paused or self.mode == 'stopwatch':
             return []
         elapsed = self.active_elapsed
         due: list[CheckpointDue] = []
@@ -112,3 +116,14 @@ class ActiveTimer:
             self.next_checkpoint += self.interval_seconds
         return due
 
+    def set_mode(self, mode: str, reset: bool = False) -> None:
+        if mode not in ('timer', 'stopwatch'):
+            raise ValueError('Choose timer or stopwatch')
+        changed = mode != self.mode
+        self.mode = mode
+        if changed or reset:
+            self.mode_started = self.active_elapsed
+            if self.pending_interval_seconds is not None:
+                self.interval_seconds = self.pending_interval_seconds
+                self.pending_interval_seconds = None
+            self.next_checkpoint = self.active_elapsed + self.interval_seconds
