@@ -30,6 +30,9 @@ def main():
             assert dash.evaluate_js("document.querySelector('.brand span').textContent")=='Shuchu'
             print('dashboard initialized',flush=True)
             assert dash.evaluate_js("!!document.querySelector('#shopAction')")
+            assert dash.evaluate_js("document.querySelector('.today-hero').nextElementSibling===document.querySelector('#today .shop-card')")
+            assert dash.evaluate_js("document.querySelector('#today #shopRecords')===null")
+            assert dash.evaluate_js("document.querySelector('.heatmap-section-head').previousElementSibling===document.querySelector('#history .shop-history')")
             dash.evaluate_js("document.querySelector('#shopAction').click();document.querySelector('#shopPlan').value='Core plan';document.querySelector('#shopFocus').value='4';document.querySelector('#shopDifficulty').value='7';document.querySelector('#saveShop').click()")
             time.sleep(.3)
             assert db.conn.execute('SELECT expected_difficulty FROM shop_days WHERE closed_at IS NULL').fetchone()[0]==7
