@@ -21,7 +21,7 @@ from .timeutil import (
     parse_utc, trim_words, utc_iso,
 )
 from .windows import (
-    NativeWindowsBridge, SingleInstance, apply_rounded_window, apply_app_icon,
+    NativeWindowsBridge, SingleInstance, apply_rounded_window, apply_app_icon, show_main_window,
     set_startup_enabled, window_work_area,
 )
 
@@ -186,6 +186,9 @@ class FocusTimerController:
         self, key: str, window: webview.Window | None, *, force: bool = False,
     ) -> None:
         if window and not (key == "floating" and self.panel and not force):
+            native=getattr(window,'native',None)
+            if native is not None and str(native.WindowState) != 'Normal':
+                return  # Never persist Windows' minimized sentinel coordinates.
             self.db.set_setting(f"{key}_geometry", {
                 "width": window.width, "height": window.height, "x": window.x, "y": window.y,
             })
@@ -800,8 +803,7 @@ class FocusTimerController:
         if self.mini:
             self.mini.hide()
         if self.dashboard:
-            self.dashboard.show()
-            self.dashboard.restore()
+            show_main_window(self.dashboard)
             if self._ready["dashboard"]:
                 self.dashboard.evaluate_js(f"setView({json.dumps(view)})")
 

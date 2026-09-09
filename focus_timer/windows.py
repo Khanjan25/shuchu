@@ -32,6 +32,30 @@ TPM_RIGHTBUTTON = 2
 ERROR_ALREADY_EXISTS = 183
 
 
+def show_main_window(window):
+    """Restore on the UI thread, repair off-screen bounds, and activate."""
+    from System import Action
+    from System.Drawing import Rectangle
+    from System.Windows.Forms import Screen, FormWindowState
+    native = getattr(window, 'native', None)
+    if native is None:
+        window.show()
+        window.restore()
+        return
+    def restore():
+        native.WindowState = FormWindowState.Normal
+        area = Screen.FromControl(native).WorkingArea
+        bounds = native.Bounds
+        if not area.IntersectsWith(bounds) or bounds.Width < 300 or bounds.Height < 200:
+            width=min(1180,area.Width);height=min(760,area.Height)
+            native.Bounds=Rectangle(area.Left+(area.Width-width)//2,area.Top+(area.Height-height)//2,width,height)
+        native.Show()
+        native.WindowState = FormWindowState.Maximized
+        native.BringToFront()
+        native.Activate()
+    native.Invoke(Action(restore))
+
+
 def apply_app_icon(window):
     """Set the WinForms host icon as well as the packaged executable icon."""
     from System import Action

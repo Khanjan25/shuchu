@@ -29,6 +29,21 @@ def main():
                 time.sleep(.2)
             assert dash.evaluate_js("document.querySelector('.brand span').textContent")=='Shuchu'
             print('dashboard initialized',flush=True)
+            from System import Action
+            from System.Drawing import Rectangle
+            from System.Windows.Forms import FormWindowState, Screen
+            def break_position():
+                dash.native.WindowState=FormWindowState.Normal
+                dash.native.Bounds=Rectangle(-32000,-32000,720,520)
+            dash.native.Invoke(Action(break_position))
+            c.show_dashboard()
+            assert str(dash.native.WindowState)=='Maximized'
+            assert Screen.FromControl(dash.native).WorkingArea.IntersectsWith(dash.native.Bounds)
+            dash.native.Invoke(Action(lambda:setattr(dash.native,'WindowState',FormWindowState.Minimized)))
+            c._save_window_geometry('dashboard',dash)
+            assert db.get_setting('dashboard_geometry',None) is None
+            c.show_dashboard()
+            assert str(dash.native.WindowState)=='Maximized'
             assert dash.evaluate_js("!!document.querySelector('#shopAction')")
             assert dash.evaluate_js("document.querySelector('.today-hero').nextElementSibling===document.querySelector('#today .shop-card')")
             assert dash.evaluate_js("document.querySelector('#today #shopRecords')===null")
