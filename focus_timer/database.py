@@ -23,6 +23,8 @@ CORE_TASK_COLORS = {
 TASK_COLOR_PALETTE = (
     "#53a7ff", "#ef6bb3", "#56c8cb", "#fa8b5c", "#8f9bff",
     "#e76f8f", "#75c96b", "#d79bff", "#ffd166", "#5ed4e8",
+    "#f04452", "#c4e538", "#f4ef62", "#00b894", "#008fb3",
+    "#5260e8", "#cd49dd", "#bc8054", "#e8dfd0", "#93a4b8",
 )
 
 

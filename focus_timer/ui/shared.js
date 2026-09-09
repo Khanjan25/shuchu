@@ -13,7 +13,7 @@ const ICONS={
 };
 const TASK_STYLE={"Job Apps":{color:'#ff6f7e',icon:'briefcase'},"LeetCode":{color:'#ffb44a',icon:'code'},"ARENA":{color:'#a879ff',icon:'ai'},"Codex":{color:'#43d6a0',icon:'spark'}};
 const OTHER_COLORS=['#53a7ff','#ef6bb3','#56c8cb','#fa8b5c','#8f9bff'];
-const TASK_COLOR_CHOICES=['#53a7ff','#ef6bb3','#56c8cb','#fa8b5c','#8f9bff','#e76f8f','#75c96b','#d79bff','#ffd166','#5ed4e8'];
+const TASK_COLOR_CHOICES=['#53a7ff','#ef6bb3','#56c8cb','#fa8b5c','#8f9bff','#e76f8f','#75c96b','#d79bff','#ffd166','#5ed4e8','#f04452','#c4e538','#f4ef62','#00b894','#008fb3','#5260e8','#cd49dd','#bc8054','#e8dfd0','#93a4b8'];
 function taskStyle(task){let preset=TASK_STYLE[task?.name],stored=/^#[0-9a-f]{6}$/i.test(task?.color||'')?task.color:null;return {color:stored||preset?.color||OTHER_COLORS[(Number(task?.id)||0)%OTHER_COLORS.length],icon:preset?.icon||'dot'}}
 function icon(name){return ICONS[name]||ICONS.dot} function decorateIcons(root=document){root.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.icon))}
 function formatDuration(seconds){seconds=Math.max(0,Math.round(seconds||0));let h=Math.floor(seconds/3600),m=Math.floor(seconds%3600/60);return h?`${h} hr${h===1?'':'s'}${m?` ${m} min`:''}`:`${m} min`}

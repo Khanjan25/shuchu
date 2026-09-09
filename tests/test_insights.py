@@ -9,6 +9,17 @@ from focus_timer.app import FocusTimerController
 
 
 class InsightsTests(unittest.TestCase):
+    def test_expanded_palette_matches_ui_and_preserves_choices(self):
+        import re
+        from focus_timer.database import TASK_COLOR_PALETTE
+        script=(Path(__file__).parents[1]/'focus_timer/ui/shared.js').read_text(encoding='utf-8')
+        choices=re.search(r'const TASK_COLOR_CHOICES=\[(.*?)\]',script).group(1)
+        self.assertEqual(re.findall(r'#[0-9a-f]{6}',choices),list(TASK_COLOR_PALETTE))
+        self.assertEqual(len(set(TASK_COLOR_PALETTE)),20)
+        for i,color in enumerate(TASK_COLOR_PALETTE):
+            task=self.db.add_task('Color '+str(i),color)
+            self.assertEqual(self.db.conn.execute('SELECT color FROM tasks WHERE id=?',(task,)).fetchone()[0],color)
+
     def test_checkin_timeout_respects_editing_and_ten_minutes(self):
         c=FocusTimerController(self.db);c.start_session();c._checkpoint_due(True)
         checkpoint=c.current_checkpoint_id

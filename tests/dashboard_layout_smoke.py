@@ -112,7 +112,7 @@ def main() -> None:
             assert metrics["timerTask"] == "#a879ff"
             assert metrics["selectedTask"] == "3"
             assert len(metrics["optionColors"]) == 5 and all(metrics["optionColors"])
-            assert metrics["modalOpen"] and metrics["swatches"] == 10
+            assert metrics["modalOpen"] and metrics["swatches"] == 20
             assert metrics["customEditButtons"] == 1 and not metrics["overflow"]
             assert metrics["clockOnToday"] and not metrics["clockInHistory"]
             assert metrics["sections"][:3] == ["Sessions", "Task share", "Task heatmaps"]
