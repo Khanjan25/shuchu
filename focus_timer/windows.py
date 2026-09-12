@@ -171,13 +171,14 @@ class NOTIFYICONDATAW(ctypes.Structure):
 class NativeWindowsBridge:
     """Native tray icon plus power/shutdown notifications."""
 
-    def __init__(self, dispatch, on_show, on_quit, on_suspend, on_resume, on_shutdown) -> None:
+    def __init__(self, dispatch, on_show, on_quit, on_suspend, on_resume, on_shutdown, on_lock=None) -> None:
         self.dispatch = dispatch
         self.on_show = on_show
         self.on_quit = on_quit
         self.on_suspend = on_suspend
         self.on_resume = on_resume
         self.on_shutdown = on_shutdown
+        self.on_lock = on_lock or on_suspend
         self.hwnd = None
         self.error: Exception | None = None
         self.ready = threading.Event()
@@ -250,6 +251,10 @@ class NativeWindowsBridge:
                 elif wparam == PBT_APMRESUMEAUTOMATIC:
                     self.dispatch(self.on_resume)
                 return 1
+            if msg == 0x02B1:  # WM_WTSSESSION_CHANGE
+                if wparam in (7, 2, 4):  # lock, console disconnect, remote disconnect
+                    self.dispatch(self.on_lock)
+                return 0
             if msg in (WM_QUERYENDSESSION, WM_ENDSESSION):
                 self.dispatch(self.on_shutdown)
                 return 1
@@ -257,6 +262,7 @@ class NativeWindowsBridge:
                 user32.DestroyWindow(hwnd)
                 return 0
             if msg == WM_DESTROY:
+                ctypes.windll.wtsapi32.WTSUnRegisterSessionNotification(wintypes.HWND(hwnd))
                 shell32.Shell_NotifyIconW(NIM_DELETE, ctypes.byref(self._nid(hwnd)))
                 user32.PostQuitMessage(0)
                 return 0
@@ -272,6 +278,7 @@ class NativeWindowsBridge:
         user32.RegisterClassW(ctypes.byref(wc))
         self.hwnd = user32.CreateWindowExW(0, class_name, "Focus Timer", 0, 0, 0, 0, 0, None, None, instance, None)
         if self.hwnd:
+            ctypes.windll.wtsapi32.WTSRegisterSessionNotification(wintypes.HWND(self.hwnd),0)
             nid = self._nid(self.hwnd)
             shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid))
         self.ready.set()

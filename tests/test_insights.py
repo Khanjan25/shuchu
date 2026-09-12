@@ -9,6 +9,32 @@ from focus_timer.app import FocusTimerController
 
 
 class InsightsTests(unittest.TestCase):
+    def test_lock_wake_and_shop_close_never_restart_tracking(self):
+        from focus_timer.app import Api
+        c=FocusTimerController(self.db);api=Api(c)
+        api.open_shop('Plan',3,4);c.start_session()
+        c.on_lock();self.assertTrue(c.timer.paused)
+        c.on_resume();self.assertTrue(c.timer.paused)
+        c.pause_resume();self.assertFalse(c.timer.paused)
+        api.close_shop();self.assertFalse(c.timer.running)
+
+    def test_crash_recovery_uses_confirmed_time_not_next_launch(self):
+        sid=self.db.start_session(1800,5400,1)
+        start=self.db.conn.execute('SELECT started_at FROM tracking_sessions WHERE id=?',(sid,)).fetchone()[0]
+        self.db.set_setting('tracking_heartbeat',{'session_id':sid,'at':start})
+        self.db.recover_open_session()
+        self.assertEqual(self.db.conn.execute('SELECT ended_at FROM tracking_sessions WHERE id=?',(sid,)).fetchone()[0],start)
+
+    def test_minute_editor_preserves_unchanged_task_boundary(self):
+        sid=self.db.add_manual_session(self.stamp(-5),self.stamp(-1),1)
+        first=self.db.conn.execute('SELECT id FROM task_segments WHERE session_id=?',(sid,)).fetchone()[0]
+        boundary=utc_iso(self.midnight-timedelta(hours=3)+timedelta(seconds=25,milliseconds=416))
+        self.db.conn.execute('UPDATE task_segments SET ended_at=? WHERE id=?',(boundary,first))
+        cur=self.db.conn.execute('INSERT INTO task_segments(session_id,task_id,started_at,ended_at) VALUES (?,?,?,?)',(sid,2,boundary,self.stamp(-1)))
+        self.db.conn.commit()
+        self.db.update_segment(cur.lastrowid,2,self.stamp(-3),self.stamp(-2))
+        self.assertEqual(self.db.conn.execute('SELECT started_at FROM task_segments WHERE id=?',(cur.lastrowid,)).fetchone()[0],boundary)
+
     def test_expanded_palette_matches_ui_and_preserves_choices(self):
         import re
         from focus_timer.database import TASK_COLOR_PALETTE

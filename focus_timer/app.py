@@ -124,7 +124,7 @@ class FocusTimerController:
             apply_app_icon(window)
         self.bridge = NativeWindowsBridge(
             lambda fn: fn(), self.show_mini, self.quit_app,
-            self.on_suspend, self.on_resume, self.on_shutdown,
+            self.on_suspend, self.on_resume, self.on_shutdown, self.on_lock,
         )
         self.db.lifecycle("app_started")
         if self.startup_enabled and getattr(__import__("sys"), "frozen", False):
@@ -280,6 +280,10 @@ class FocusTimerController:
             self.timer.start(self.configured_interval_seconds, rating_seconds)
             mode=self.db.conn.execute('SELECT timing_mode FROM tasks WHERE id=?',(self.current_task_id,)).fetchone()[0]
             self.timer.set_mode(mode, reset=True)
+            self._last_tick_mono=time.monotonic()
+            self._last_tick_active=0.0
+            self._last_tick_at=utc_iso()
+            self._write_heartbeat()
             self.push_state()
 
     def stop_session(self, reason: str = "user_stopped") -> dict[str, Any]:
@@ -371,11 +375,29 @@ class FocusTimerController:
         while not self._closing:
             with self.lock:
                 if self.timer.running:
+                    stamp=time.monotonic()
+                    if stamp-getattr(self,'_last_tick_mono',stamp)>15 and not self.timer.paused:
+                        self.timer.pause(True)
+                        self.timer.accumulated_active=getattr(self,'_last_tick_active',self.timer.accumulated_active)
+                        self.pause_id=self.db.begin_pause(self.session_id,'sleep')
+                        with self.db.conn:
+                            self.db.conn.execute('UPDATE pause_events SET started_at=? WHERE id=?',(getattr(self,'_last_tick_at',utc_iso()),self.pause_id))
+                        self.db.lifecycle('unobserved_gap_paused',self.session_id)
+                    self._last_tick_mono=stamp
+                    self._last_tick_at=utc_iso()
+                    self._last_tick_active=self.timer.active_elapsed
+                    if time.monotonic()-getattr(self,'_last_heartbeat_mono',0)>5:
+                        self._write_heartbeat()
                     due_items = self.timer.tick()
                     for due in due_items:
                         self._checkpoint_due(due.rating_due)
                     self.push_state()
             time.sleep(.25)
+
+    def _write_heartbeat(self):
+        if self.session_id:
+            self.db.set_setting('tracking_heartbeat',{'session_id':self.session_id,'at':utc_iso()})
+            self._last_heartbeat_mono=time.monotonic()
 
     def _checkpoint_due(self, rating_due: bool) -> None:
         if not self.session_id:
@@ -572,7 +594,7 @@ class FocusTimerController:
                 ratings_difficulty = [n["difficulty_rating"] for n in row["notes"] if n["difficulty_rating"] is not None]
                 tasks = [{
                     **task,
-                    "period": format_period(task["started_at"], task["ended_at"] or now),
+                    "period": format_period(task["started_at"], task["ended_at"] or now).rsplit(' · ',1)[0] + ' · ' + duration_text(task['active_seconds']) + ' active',
                 } for task in row["tasks"]]
                 notes = [{
                     **note,
@@ -581,7 +603,7 @@ class FocusTimerController:
                 } for note in row["notes"]]
                 result.append({
                     **row, "tasks": tasks, "notes": notes,
-                    "period": format_period_with_date(row["started_at"], row["ended_at"] or now),
+                    "period": format_period_with_date(row["started_at"], row["ended_at"] or now).rsplit(' · ',1)[0] + ' · ' + duration_text(row['active_seconds']) + ' active',
                     "focus": round(sum(ratings_focus) / len(ratings_focus), 1) if ratings_focus else None,
                     "difficulty": round(sum(ratings_difficulty) / len(ratings_difficulty), 1) if ratings_difficulty else None,
                     "active": duration_text(row["active_seconds"]),
@@ -837,12 +859,13 @@ class FocusTimerController:
 
     def on_resume(self) -> None:
         with self.lock:
-            if self.session_id and self.timer.resume(automatic_only=True):
-                if self.pause_id:
-                    self.db.end_pause(self.pause_id)
-                self.pause_id = None
+            if self.session_id:
                 self.db.lifecycle("wake", self.session_id)
                 self.push_state()
+
+    def on_lock(self):
+        self.on_suspend()
+        if self.session_id: self.db.lifecycle('screen_locked',self.session_id)
 
     def on_shutdown(self) -> None:
         with self.lock:
@@ -913,6 +936,7 @@ class Api:
             db=self._controller.db
             row=db.conn.execute('SELECT * FROM shop_days WHERE closed_at IS NULL').fetchone()
             if not row: return {'error':'Shop is not open'}
+            self._controller.stop_session('shop_closed')
             end=utc_iso()
             summary=shop_summary(db,row['opened_at'],end)
             with db.conn:

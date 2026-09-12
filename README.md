@@ -75,12 +75,18 @@ Returning to a countdown task begins a full cycle, while task-switch wrap-ups
 remain available. Both modes retain the same task-segment storage and analytics.
 
 Open shop stores a plan, opening focus, expected difficulty, and timestamp.
-Close shop stores a summary over that open-to-close interval: average observed
+Close shop ends active tracking and stores a summary over that open-to-close interval: average observed
 difficulty and the highest focus-rated task span. These are self-report-based
-estimates, not continuous focus measurements. Shop records do not start or stop
-the timer or redefine calendar dates; an unclosed shop stays open across app
+estimates, not continuous focus measurements. Shop records do not redefine
+calendar dates; opening shop does not start the timer. An unclosed shop stays open across app
 restarts until explicitly closed. Records export as `shop_days` (schema v5).
 
 History's Time by day chart uses inclusive calendar dates. Total is actual
 tracked active time; rated effective time weights only rated coverage by focus/5.
 Missing days remain empty, and no interpolated curve invents time.
+
+Sleep, screen lock, and session disconnect pause tracking. Wake/unlock requires
+manual Resume. Crash recovery ends coverage at the latest confirmed heartbeat
+(saved about every five seconds), or a recorded pause/task boundary; it never
+extends coverage to the next launch. Session rows retain wall-clock endpoints
+but label active duration explicitly. Timestamp editors preserve milliseconds.

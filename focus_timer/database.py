@@ -193,17 +193,28 @@ class FocusDatabase:
         self.conn.commit()
 
     def recover_open_session(self) -> None:
-        row = self.conn.execute("SELECT id FROM tracking_sessions WHERE ended_at IS NULL").fetchone()
+        row = self.conn.execute("SELECT id,started_at FROM tracking_sessions WHERE ended_at IS NULL").fetchone()
         if not row:
             return
-        now = utc_iso()
         sid = row[0]
+        heartbeat=self.get_setting('tracking_heartbeat',{})
+        candidates=[row['started_at']]
+        if heartbeat.get('session_id')==sid:
+            candidates.append(heartbeat['at'])
+        for table,column in [('task_segments','started_at'),('check_ins','window_end'),('pause_events','started_at')]:
+            value=self.conn.execute(f'SELECT max({column}) FROM {table} WHERE session_id=?',(sid,)).fetchone()[0]
+            if value: candidates.append(value)
+        now=max(candidates,key=parse_utc)
+        pause=self.conn.execute('SELECT started_at FROM pause_events WHERE session_id=? AND ended_at IS NULL',(sid,)).fetchone()
+        if pause:
+            latest_segment=self.conn.execute('SELECT max(started_at) FROM task_segments WHERE session_id=?',(sid,)).fetchone()[0]
+            now=max(pause[0],latest_segment or pause[0],key=parse_utc)
         self.conn.execute("UPDATE tracking_sessions SET ended_at=?,end_reason='unexpected_exit' WHERE id=?", (now, sid))
         self.conn.execute("UPDATE task_segments SET ended_at=?,end_reason='unexpected_exit' WHERE session_id=? AND ended_at IS NULL", (now, sid))
         self.conn.execute("UPDATE pause_events SET ended_at=? WHERE session_id=? AND ended_at IS NULL", (now, sid))
         self.conn.execute(
             "INSERT INTO lifecycle_events(session_id,event_type,occurred_at,details_json) VALUES (?,?,?,?)",
-            (sid, "unexpected_exit_recovered", now, None),
+            (sid, "unexpected_exit_recovered", utc_iso(), json.dumps({'coverage_ended_at':now,'reason':'last confirmed timestamp; downtime excluded'})),
         )
         self.conn.commit()
 
@@ -608,10 +619,11 @@ class FocusDatabase:
             for segment in segments:
                 start = parse_utc(segment["started_at"])
                 end = parse_utc(segment["ended_at"]) if segment["ended_at"] else now
-                active_seconds += sum(
+                segment['active_seconds'] = sum(
                     (part_end - part_start).total_seconds()
                     for part_start, part_end in self._subtract_pauses(start, end, pauses)
                 )
+                active_seconds += segment['active_seconds']
 
             notes: list[dict[str, Any]] = []
             for row in self.conn.execute(
@@ -692,6 +704,13 @@ class FocusDatabase:
         ).fetchone()
         if not row:
             raise ValueError("Task period not found.")
+        # Older minute-only editors must not turn an unchanged boundary into
+        # an overlap by silently dropping its stored seconds/milliseconds.
+        for field in ('started_at','ended_at'):
+            submitted=started_at if field=='started_at' else ended_at
+            if row[field] and parse_utc(submitted).second==0 and parse_utc(submitted).microsecond==0 and parse_utc(submitted).replace(second=0,microsecond=0)==parse_utc(row[field]).replace(second=0,microsecond=0):
+                if field=='started_at': started_at=row[field]
+                else: ended_at=row[field]
         if row["session_end"] is None or row["ended_at"] is None:
             raise ValueError("End the active session before editing its task periods.")
         if parse_utc(started_at) < parse_utc(row["session_start"]) or parse_utc(ended_at) > parse_utc(row["session_end"]):
