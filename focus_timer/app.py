@@ -98,6 +98,8 @@ class FocusTimerController:
         self._shape_timer: threading.Timer | None = None
         self._shape_lock = threading.Lock()
         self._closing = False
+        self._exit_ready = False
+        self._exit_requested = threading.Event()
         self._mini_hidden = False
         self._ready = {"mini": False, "dashboard": False}
         self.bridge: NativeWindowsBridge | None = None
@@ -172,15 +174,14 @@ class FocusTimerController:
         return False
 
     def _dashboard_closing(self) -> bool:
-        if self._closing:
+        if self._exit_ready:
             return True
-        self._prepare_exit()
-        if self.mini:
-            try:
-                self.mini.destroy()
-            except Exception:
-                pass
-        return True
+        # FormClosing runs on the Windows UI thread. Never wait here for the
+        # controller lock: the clock may hold it while waiting for evaluate_js.
+        if not self._exit_requested.is_set():
+            self._exit_requested.set()
+            threading.Thread(target=self.quit_app,name='ShuchuExit',daemon=True).start()
+        return False
 
     def _save_window_geometry(
         self, key: str, window: webview.Window | None, *, force: bool = False,
@@ -894,6 +895,7 @@ class FocusTimerController:
     def quit_app(self) -> None:
         if not self._prepare_exit():
             return
+        self._exit_ready = True
         for window in (self.dashboard, self.mini):
             if window:
                 try:

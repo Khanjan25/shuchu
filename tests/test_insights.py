@@ -9,6 +9,29 @@ from focus_timer.app import FocusTimerController
 
 
 class InsightsTests(unittest.TestCase):
+    def test_close_callback_never_waits_for_busy_controller(self):
+        import threading
+        from unittest.mock import Mock
+        c=FocusTimerController(self.db)
+        held=threading.Event();release=threading.Event();finished=threading.Event()
+        def busy_tick():
+            with c.lock:
+                held.set();release.wait(3)
+        def shutdown():
+            with c.lock: finished.set()
+        c.quit_app=Mock(side_effect=shutdown)
+        thread=threading.Thread(target=busy_tick);thread.start();held.wait(1)
+        try:
+            self.assertFalse(c._dashboard_closing())
+            self.assertFalse(c._dashboard_closing())
+            self.assertFalse(finished.is_set())
+        finally:
+            release.set();thread.join(1)
+        self.assertTrue(finished.wait(1))
+        self.assertEqual(c.quit_app.call_count,1)
+        c._exit_ready=True
+        self.assertTrue(c._dashboard_closing())
+
     def test_lock_wake_and_shop_close_never_restart_tracking(self):
         from focus_timer.app import Api
         c=FocusTimerController(self.db);api=Api(c)
