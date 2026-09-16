@@ -375,6 +375,8 @@ class FocusTimerController:
     def _tick_loop(self) -> None:
         while not self._closing:
             with self.lock:
+                if self._closing:
+                    break
                 if self.timer.running:
                     stamp=time.monotonic()
                     if stamp-getattr(self,'_last_tick_mono',stamp)>15 and not self.timer.paused:
@@ -882,6 +884,8 @@ class FocusTimerController:
             self._save_window_geometry("dashboard", self.dashboard)
             if self.session_id:
                 self.db.end_session(self.session_id, "app_exit")
+            self.timer.stop()
+            self.session_id = self.pause_id = None
             if self._panel_timer:
                 self._panel_timer.cancel()
             if self._shape_timer:
