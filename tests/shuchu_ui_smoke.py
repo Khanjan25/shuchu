@@ -124,7 +124,7 @@ def main():
             errors.append(exc)
         finally:
             print('closing test',flush=True)
-            c.quit_app()
+            dash.destroy()  # Exercise FormClosing, not a direct controller exit.
     webview.start(inspect,gui='edgechromium',private_mode=True)
     if errors:raise errors[0]
 
