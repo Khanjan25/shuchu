@@ -1043,18 +1043,20 @@ def main() -> None:
         })
     dashboard_geometry = _geometry(db.get_setting("dashboard_geometry", {}), (1180, 760, 150, 70))
 
+    # The visible dashboard must be the primary WinForms window. Starting a
+    # transparent, hidden mini as master can stall secondary-window startup.
+    dashboard = webview.create_window(
+        "Shuchu · Observe and improve", _ui_file("dashboard.html"), js_api=api,
+        width=dashboard_geometry[0], height=dashboard_geometry[1],
+        x=dashboard_geometry[2], y=dashboard_geometry[3], min_size=(720, 520),
+        resizable=True, maximized=True, background_color="#070a12", text_select=True,
+    )
     mini = webview.create_window(
         "Shuchu", _ui_file("mini.html"), js_api=api,
         width=mini_width, height=mini_height, x=old_mini[2], y=old_mini[3],
         min_size=(160, 160), resizable=True, frameless=True, easy_drag=False,
         transparent=True, shadow=False, on_top=controller.always_on_top, hidden=True,
         background_color="#090e18", text_select=False,
-    )
-    dashboard = webview.create_window(
-        "Shuchu · Observe and improve", _ui_file("dashboard.html"), js_api=api,
-        width=dashboard_geometry[0], height=dashboard_geometry[1],
-        x=dashboard_geometry[2], y=dashboard_geometry[3], min_size=(720, 520),
-        resizable=True, hidden=True, background_color="#070a12", text_select=True,
     )
     assert mini and dashboard
     controller.attach_windows(mini, dashboard)
