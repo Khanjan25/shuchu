@@ -85,8 +85,9 @@ History's Time by day chart uses inclusive calendar dates. Total is actual
 tracked active time; rated effective time weights only rated coverage by focus/5.
 Missing days remain empty, and no interpolated curve invents time.
 
-Sleep, screen lock, and session disconnect pause tracking. Wake/unlock requires
-manual Resume. Crash recovery ends coverage at the latest confirmed heartbeat
+Sleep pauses all tracking. Screen lock and session disconnect pause countdown
+tasks, but stopwatch tasks keep counting. Any paused task requires manual Resume
+after wake/unlock. Crash recovery ends coverage at the latest confirmed heartbeat
 (saved about every five seconds), or a recorded pause/task boundary; it never
 extends coverage to the next launch. Session rows retain wall-clock endpoints
 but label active duration explicitly. Timestamp editors preserve milliseconds.

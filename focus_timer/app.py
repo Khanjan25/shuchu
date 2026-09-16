@@ -867,8 +867,12 @@ class FocusTimerController:
                 self.push_state()
 
     def on_lock(self):
-        self.on_suspend()
-        if self.session_id: self.db.lifecycle('screen_locked',self.session_id)
+        with self.lock:
+            if not self.session_id:
+                return
+            if self.timer.mode != 'stopwatch':
+                self.on_suspend()
+            self.db.lifecycle('screen_locked',self.session_id)
 
     def on_shutdown(self) -> None:
         with self.lock:

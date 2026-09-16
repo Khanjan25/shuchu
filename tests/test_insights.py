@@ -9,6 +9,23 @@ from focus_timer.app import FocusTimerController
 
 
 class InsightsTests(unittest.TestCase):
+    def test_stopwatch_continues_on_lock_but_not_suspend_or_shutdown(self):
+        from tests.test_timer import FakeClock
+        c=FocusTimerController(self.db)
+        clock=FakeClock();c.timer.clock=clock
+        c.add_task('Break','#53a7ff','stopwatch');c.start_session()
+        clock.advance(10);c.on_lock();clock.advance(20)
+        self.assertFalse(c.timer.paused)
+        self.assertEqual(c.timer.remaining,30)
+        self.assertIsNone(c.pause_id)
+        c.on_suspend();clock.advance(60)
+        self.assertTrue(c.timer.paused)
+        self.assertEqual(c.timer.remaining,30)
+        c.on_resume();self.assertTrue(c.timer.paused)
+        c.pause_resume();c.pause_resume();c.on_lock()
+        self.assertTrue(c.timer.paused)  # Lock never resumes a manual pause.
+        c.on_shutdown();self.assertFalse(c.timer.running)
+
     def test_close_callback_never_waits_for_busy_controller(self):
         import threading
         from unittest.mock import Mock
