@@ -146,6 +146,11 @@ class FocusTimerController:
             if self.mini:
                 self.mini.resize(self.mini.width, self.mini.height)
             self._queue_mini_shape(0)
+            # WebView2's transparent-window initialization can show the mini
+            # after our first hide. Reassert the selected startup view once
+            # navigation has finished, without stealing focus.
+            if self.dashboard and getattr(self.dashboard.native, 'Visible', False):
+                self.mini.hide()
         self.push_state(name)
 
     def _mini_resized(self, _width: int, _height: int) -> None:
