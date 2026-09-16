@@ -9,6 +9,48 @@ from focus_timer.app import FocusTimerController
 
 
 class InsightsTests(unittest.TestCase):
+    def test_break_is_separate_and_not_all_stopwatches_are_breaks(self):
+        controller=FocusTimerController(self.db)
+        break_id=controller.add_task('Break','#53a7ff', 'stopwatch')['id']
+        work_id=controller.add_task('Reading','#d79bff', 'stopwatch')['id']
+        self.db.add_manual_session(self.stamp(6),self.stamp(7),break_id)
+        self.db.add_manual_session(self.stamp(7),self.stamp(9),work_id)
+        data=today(self.db,self.now)
+        self.assertEqual(data['stats']['break_seconds'],3600)
+        self.assertEqual(sum(t['seconds'] for t in data['task_shares']),10800)
+        maps=heatmaps(self.db,'30d',self.now)
+        self.assertNotIn(break_id,[t['id'] for t in maps['tasks']])
+        self.assertIn(work_id,[t['id'] for t in maps['tasks']])
+        self.db.set_setting('today_range',{'start':7,'end':9})
+        self.assertEqual(today(self.db,self.now)['stats']['break_seconds'],0)
+
+    def test_focus_sample_carries_past_period_midpoint_and_note(self):
+        self.db.add_manual_session(self.stamp(6),self.stamp(7),1,'Past hour',4,7)
+        sample=samples(self.db,self.midnight,self.now)[0]
+        self.assertEqual(sample['midpoint_seconds'],6*3600+1800)
+        self.assertEqual(sample['seconds'],7*3600)
+        self.assertEqual(sample['note'],'Past hour')
+        self.assertEqual(sample['window_start'],self.stamp(6))
+
+    def test_shop_work_calendar_days_first_opening_pauses_and_breaks(self):
+        from focus_timer.insights import shop_work_history
+        br=FocusTimerController(self.db).add_task('Break','#53a7ff','stopwatch')['id']
+        sid=self.db.add_manual_session(self.stamp(-1),self.stamp(2),1)
+        self.db.add_manual_session(self.stamp(2),self.stamp(3),br)
+        self.db.conn.execute("INSERT INTO pause_events(session_id,started_at,ended_at,pause_type) VALUES (?,?,?,'manual')",(sid,self.stamp(.5),self.stamp(1)))
+        for hour in (1,4):
+            self.db.conn.execute('INSERT INTO shop_days(opened_at,closed_at,plan) VALUES (?,?,?)',(self.stamp(hour),self.stamp(hour+.5),'Plan'))
+        self.db.conn.commit()
+        first=(self.midnight-timedelta(days=2)).date().isoformat()
+        result=shop_work_history(self.db,first,self.now.date().isoformat(),self.now)
+        self.assertEqual([d['work_seconds'] for d in result['days']],[0,3600,5400])
+        self.assertIsNone(result['days'][0]['opening_hour'])
+        self.assertEqual(result['days'][2]['opening_hour'],1)
+        self.assertEqual(result['days'][2]['opening_count'],2)
+        self.assertEqual(result['average_seconds'],3000)
+        self.assertNotIn(br,[t['id'] for t in result['days'][2]['tasks']])
+        with self.assertRaises(ValueError):shop_work_history(self.db,'2026-02-03','2026-02-01',self.now)
+
     def test_stopwatch_continues_on_lock_but_not_suspend_or_shutdown(self):
         from tests.test_timer import FakeClock
         c=FocusTimerController(self.db)

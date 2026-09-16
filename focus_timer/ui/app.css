@@ -191,3 +191,22 @@ tr:hover td { background:rgba(255,255,255,.025); }
 .shop-card summary { cursor:pointer;color:var(--muted); }
 .daily-history { margin:24px 0; }.daily-history .chart-head { flex-wrap:wrap;gap:10px; }
 .daily-scroll { overflow-x:auto; }.daily-scroll svg { height:250px;width:100%; }
+.today-share-card { padding:22px;margin-bottom:18px; }
+.today-share-layout { display:grid;grid-template-columns:270px minmax(0,1fr);gap:28px;align-items:center; }
+.today-share-layout svg { width:260px;max-width:100%; }
+.today-share-card .chart-head,.history-rating-chart .chart-head { flex-wrap:wrap;gap:12px; }
+.comparison-key { display:flex;flex-wrap:wrap;gap:10px 22px;font-size:11px;color:var(--muted);margin:12px 0; }
+.comparison-key span { display:inline-flex;align-items:center;gap:6px; }
+.comparison-key i { width:7px;height:7px;border-radius:50%; }
+.comparison-key .work-key { color:#8bb9ff; }.comparison-key .opening-key { color:#ffc275; }
+.history-rating-chart .daily-scroll svg { height:320px; }
+.tooltip { white-space:pre-wrap;max-width:min(440px,90vw);max-height:70vh;overflow:auto;line-height:1.5; }
+.day-hover-target:hover { fill:rgba(255,255,255,.035); }
+.shop-history { margin-top:24px; }.shop-history .section-head { margin:0 0 16px; }
+#shopRecords { max-height:470px;overflow-y:auto;scrollbar-gutter:stable;padding-right:8px; }
+.shop-record { display:grid;grid-template-columns:175px minmax(0,1fr);gap:22px;padding:18px;margin:0 0 10px;border:1px solid var(--line);border-radius:16px;background:rgba(255,255,255,.025); }
+.shop-record-date { display:flex;flex-direction:column;gap:7px; }.shop-record-date b { font-size:13px; }.shop-record-date .hint { font-size:11px;line-height:1.5; }
+.shop-record .shop-plan { margin:0 0 12px;font-size:13px;line-height:1.6;overflow-wrap:anywhere; }
+.shop-rating-chip { display:inline-block;padding:5px 9px;border-radius:8px;background:rgba(115,154,255,.09);color:#aac4ff;font-size:11px; }
+.shop-review { font-size:12px;line-height:1.6;color:#c9d3e2; }.shop-review .hint { font-size:10px; }
+@media(max-width:900px) { .today-share-layout { grid-template-columns:1fr; }.today-share-layout svg { margin:auto; }.shop-record { grid-template-columns:1fr;gap:12px; } }

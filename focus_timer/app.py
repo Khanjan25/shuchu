@@ -135,8 +135,7 @@ class FocusTimerController:
             except OSError:
                 pass
         threading.Thread(target=self._tick_loop, name="FocusTimerClock", daemon=True).start()
-        if "--dashboard" in sys.argv:
-            self.show_dashboard("today")
+        self.show_dashboard("today")
 
     def _window_loaded(self, name: str) -> None:
         self._ready[name] = True
@@ -918,6 +917,12 @@ class Api:
     def __init__(self, controller: FocusTimerController) -> None:
         self._controller = controller
 
+    def shop_work_history(self, first='', last=''):
+        from .insights import shop_work_history
+        with self._controller.lock:
+            try: return shop_work_history(self._controller.db, first, last)
+            except ValueError as exc: return {'error':str(exc)}
+
     def daily_totals(self, first, last):
         from .insights import daily_totals
         with self._controller.lock:
@@ -1042,7 +1047,7 @@ def main() -> None:
         "Shuchu", _ui_file("mini.html"), js_api=api,
         width=mini_width, height=mini_height, x=old_mini[2], y=old_mini[3],
         min_size=(160, 160), resizable=True, frameless=True, easy_drag=False,
-        transparent=True, shadow=False, on_top=controller.always_on_top,
+        transparent=True, shadow=False, on_top=controller.always_on_top, hidden=True,
         background_color="#090e18", text_select=False,
     )
     dashboard = webview.create_window(
@@ -1053,7 +1058,7 @@ def main() -> None:
     )
     assert mini and dashboard
     controller.attach_windows(mini, dashboard)
-    instance.watch(controller.show_mini)
+    instance.watch(controller.show_dashboard)
     try:
         webview.start(
             controller.started, gui="edgechromium", debug=False,

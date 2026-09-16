@@ -91,3 +91,18 @@ after wake/unlock. Crash recovery ends coverage at the latest confirmed heartbea
 (saved about every five seconds), or a recorded pause/task boundary; it never
 extends coverage to the next launch. Session rows retain wall-clock endpoints
 but label active duration explicitly. Timestamp editors preserve milliseconds.
+
+Opening Shuchu now shows the maximized Today dashboard; the mini timer remains
+available from its icon button. The task named Break (case-insensitive) has a
+separate Today total and is excluded from encouragement and heatmaps, not from
+stored records or the actual-time task-share chart. Other stopwatch tasks still
+count as work. Today focus points represent the midpoint of the rated period
+(clipped to the visible range when necessary), with the original period and note
+on hover. Colors identify the predominant task during that observation.
+
+History's opening/work chart compares the first recorded shop opening on each
+local calendar day with active work excluding Break. Blue is work duration on
+the left axis; amber diamonds are opening times on the right. Task-colored bars
+show the work breakdown. The dotted average includes zero-work calendar days
+in the selected range; absent opening records are never invented. Shop history
+is scrollable below heatmaps. No existing timestamps are changed by these views.

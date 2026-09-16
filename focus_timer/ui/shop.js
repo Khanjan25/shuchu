@@ -3,8 +3,8 @@ const shopCard=document.createElement('article');shopCard.className='card shop-c
 shopCard.innerHTML='<div class="chart-head"><h3>Your shop</h3><button class="secondary" id="shopAction">Open shop</button></div><p class="hint" id="shopStatus">Record when you start, and what you expect from the day.</p><div id="shopSummary"></div>';
 document.querySelector('.today-hero').after(shopCard);
 const shopHistory=document.createElement('article');shopHistory.className='card shop-card shop-history';
-shopHistory.innerHTML='<h3>Previous shop records</h3><div id="shopRecords"></div>';
-document.querySelector('.heatmap-section-head').before(shopHistory);
+shopHistory.innerHTML='<div class="section-head"><div><div class="eyebrow">Opening & closing</div><h2>Previous shop records</h2></div><span class="hint">Plans and reflections, kept together</span></div><div id="shopRecords" tabindex="0" aria-label="Previous shop records"></div>';
+$('#heatmaps').after(shopHistory);
 const shopModal=document.createElement('div');shopModal.className='modal';shopModal.innerHTML='<div class="card modal-card"><div class="modal-head"><h2>Open shop</h2><button id="cancelShop" aria-label="Cancel">×</button></div><textarea id="shopPlan" rows="4" placeholder="Core tasks, a plan, and how you’re feeling…"></textarea><div class="toolbar"><label>Focus now <select id="shopFocus"><option value="">Not rated</option>'+[1,2,3,4,5].map(n=>`<option>${n}</option>`).join('')+'</select></label><label>Expected difficulty <select id="shopDifficulty"><option value="">Not rated</option>'+Array.from({length:10},(_,i)=>`<option>${i+1}</option>`).join('')+'</select></label></div><div class="button-row"><button class="primary" id="saveShop">Open shop</button></div></div>';
 document.body.append(shopModal);
 let openShopRecord=null;
@@ -19,7 +19,7 @@ async function refreshShop(){
  $('#shopAction').textContent=openShopRecord?'Close shop':'Open shop';
  $('#shopStatus').textContent=openShopRecord?'Opened '+new Date(openShopRecord.opened_at).toLocaleString():'Record when you start, and what you expect from the day.';
  $('#shopSummary').innerHTML=openShopRecord?`<p class="shop-plan">${escapeHtml(openShopRecord.plan)}</p>`:'';
- $('#shopRecords').innerHTML=records.filter(r=>r.closed_at).map(r=>`<div class="shop-record"><b>${escapeHtml(new Date(r.opened_at).toLocaleString())}</b> → ${escapeHtml(new Date(r.closed_at).toLocaleString())}<p class="shop-plan">${escapeHtml(r.plan)}</p><span class="hint">Opening focus: ${r.opening_focus??'Not rated'}/5</span>${shopSummaryText(r)}</div>`).join('')||'<p class="hint">No closed shop records yet.</p>';
+ $('#shopRecords').innerHTML=records.filter(r=>r.closed_at).map(r=>`<article class="shop-record"><div class="shop-record-date"><b>${escapeHtml(new Date(r.opened_at).toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric'}))}</b><span class="hint">Opened ${escapeHtml(new Date(r.opened_at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}))}</span><span class="hint">Closed ${escapeHtml(new Date(r.closed_at).toLocaleString())}</span></div><div class="shop-record-content"><p class="shop-plan">${escapeHtml(r.plan)||'<span class="hint">No plan recorded</span>'}</p><div class="shop-rating-chip">Opening focus · ${r.opening_focus==null?'Not rated':r.opening_focus+'/5'}</div><div class="shop-review">${shopSummaryText(r)}</div></div></article>`).join('')||'<p class="hint">No closed shop records yet.</p>';
 }
 $('#shopAction').onclick=async()=>{if(!openShopRecord){shopModal.classList.add('open');$('#shopPlan').focus();return}let result=await window.pywebview.api.close_shop();if(result.error)return toast(result.error);await refreshShop();toast('Shop closed. Review it in History.');};
 $('#cancelShop').onclick=()=>shopModal.classList.remove('open');
@@ -28,7 +28,7 @@ window.addEventListener('pywebviewready',refreshShop);
 
 const dailyCard=document.createElement('article');dailyCard.className='card chart-card daily-history';
 dailyCard.innerHTML='<div class="chart-head"><h3>Time by day</h3><div class="toolbar"><label>From <input type="date" id="dailyFrom"></label><label>To <input type="date" id="dailyTo"></label><select id="dailyMetric" aria-label="Time metrics"><option value="both">Both</option><option value="total">Total tracked time</option><option value="effective">Rated effective time</option></select></div></div><p class="hint">Blue: total tracked time · Purple: rated effective time. Calendar dates, inclusive. Empty days remain empty.</p><div class="daily-scroll"><svg id="dailyBars" viewBox="0 0 760 250"></svg></div>';
-shopHistory.before(dailyCard);
+document.querySelector('.heatmap-section-head').before(dailyCard);
 const localDate=d=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
 $('#dailyTo').value=localDate(new Date());let monthStart=new Date();monthStart.setDate(monthStart.getDate()-29);$('#dailyFrom').value=localDate(monthStart);
 async function refreshDaily(){
