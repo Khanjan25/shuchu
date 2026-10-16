@@ -21,6 +21,7 @@ EXPORT_TABLES = (
     "distractions",
     "jots",
     "shop_days",
+    "session_reflections",
 )
 
 
@@ -30,7 +31,12 @@ def export_data(db: FocusDatabase, destination: Path, date_from: str = "", date_
     with jsonl_path.open("w", encoding="utf-8", newline="\n") as jsonl:
         for table in EXPORT_TABLES:
             rows = db.conn.execute(f"SELECT * FROM {table}").fetchall()
-            records = [dict(row) for row in rows if _in_range(dict(row), date_from, date_to)]
+            if table == 'session_reflections' and (date_from or date_to):
+                segment_starts = dict(db.conn.execute('SELECT id,started_at FROM task_segments'))
+                records = [dict(row) for row in rows if _in_range(
+                    {'started_at':segment_starts[row['segment_id']]}, date_from, date_to)]
+            else:
+                records = [dict(row) for row in rows if _in_range(dict(row), date_from, date_to)]
             csv_path = destination / f"{table}.csv"
             fields = list(records[0]) if records else [c[1] for c in db.conn.execute(f"PRAGMA table_info({table})")]
             with csv_path.open("w", encoding="utf-8-sig", newline="") as handle:

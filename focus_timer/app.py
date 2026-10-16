@@ -16,6 +16,7 @@ import webview
 from .database import FocusDatabase, TASK_COLOR_PALETTE
 from .exporter import export_data
 from .timer import ActiveTimer
+from .prediction import PREDICTION_SECONDS, save_prediction, save_outcome, reflection
 from .timeutil import (
     format_local, format_period, format_period_with_date, local_input_to_utc,
     parse_utc, trim_words, utc_iso,
@@ -93,7 +94,9 @@ class FocusTimerController:
         self.current_rating_due = False
         self.panel: dict[str, Any] | None = None
         self.wrapup_segment: dict[str, Any] | None = None
-        self.queued_wrapup: dict[str, Any] | None = None
+        self.queued_wrapups: list[dict[str, Any]] = []
+        self.pending_prediction: dict[str, Any] | None = None
+        self._prediction_timer: threading.Timer | None = None
         self._panel_timer: threading.Timer | None = None
         self._shape_timer: threading.Timer | None = None
         self._shape_lock = threading.Lock()
@@ -289,6 +292,7 @@ class FocusTimerController:
             self._last_tick_active=0.0
             self._last_tick_at=utc_iso()
             self._write_heartbeat()
+            self._begin_prediction()
             self.push_state()
 
     def stop_session(self, reason: str = "user_stopped") -> dict[str, Any]:
@@ -296,12 +300,28 @@ class FocusTimerController:
             if not self.timer.running:
                 return self.get_state()
             if self.session_id:
+                segment = self.db.conn.execute(
+                    'SELECT s.*,t.name task_name FROM task_segments s JOIN tasks t ON t.id=s.task_id '
+                    'WHERE s.session_id=? AND s.ended_at IS NULL', (self.session_id,),
+                ).fetchone()
                 self.db.end_session(self.session_id, reason)
+            else:
+                segment = None
+            self._cancel_prediction()
+            if self.current_checkpoint_id:
+                self.db.resolve_checkpoint(self.current_checkpoint_id, 'deferred')
             self.timer.stop()
             self.session_id = self.pause_id = self.current_checkpoint_id = None
             self.current_rating_due = False
             self.last_checkin_at = None
-            self._close_panel(False)
+            if not self.panel or self.panel['mode'] not in ('jot', 'wrapup'):
+                self._close_panel(False)
+            if segment and reason in ('user_stopped', 'shop_closed'):
+                ended = self.db.conn.execute(
+                    'SELECT s.*,t.name task_name FROM task_segments s JOIN tasks t ON t.id=s.task_id WHERE s.id=?',
+                    (segment['id'],),
+                ).fetchone()
+                self._show_wrapup(dict(ended))
             self.push_state()
             return self.get_state()
 
@@ -324,17 +344,114 @@ class FocusTimerController:
             if task_id == self.current_task_id:
                 return
             old = self.db.switch_task(self.session_id, task_id) if self.session_id else None
+            self._cancel_prediction()
+            if self.panel and self.panel['mode'] == 'prediction':
+                self._close_panel(False)
             self.current_task_id = int(task_id)
             mode=self.db.conn.execute('SELECT timing_mode FROM tasks WHERE id=?',(task_id,)).fetchone()[0]
             self.timer.set_mode(mode, reset=mode=='stopwatch')
             self.db.set_setting("current_task_id", self.current_task_id)
             if old:
                 old_dict = dict(old)
-                if self.panel and self.panel["mode"] == "periodic":
-                    self.queued_wrapup = old_dict
-                else:
-                    self._show_wrapup(old_dict)
+                self._show_wrapup(old_dict)
+                self._begin_prediction()
             self.push_state()
+
+    def _begin_prediction(self) -> None:
+        if not self.session_id:
+            return
+        segment = self.db.conn.execute(
+            'SELECT s.*,t.name task_name FROM task_segments s JOIN tasks t ON t.id=s.task_id '
+            'WHERE s.session_id=? AND s.ended_at IS NULL', (self.session_id,),
+        ).fetchone()
+        if not segment:
+            return
+        self.pending_prediction = dict(segment)
+        remaining = max(0, PREDICTION_SECONDS-(parse_utc(utc_iso())-parse_utc(segment['started_at'])).total_seconds())
+        self._prediction_timer = threading.Timer(remaining, lambda: self._expire_prediction(segment['id']))
+        self._prediction_timer.daemon = True
+        self._prediction_timer.start()
+        if not self.panel:
+            self._show_prediction()
+
+    def _cancel_prediction(self) -> None:
+        if self._prediction_timer:
+            self._prediction_timer.cancel()
+            self._prediction_timer = None
+        self.pending_prediction = None
+        previous = getattr(self, '_jot_previous', None)
+        if previous and previous.get('mode') == 'prediction':
+            self._jot_previous = None
+
+    def _show_prediction(self) -> None:
+        segment = self.pending_prediction
+        if not segment:
+            return
+        self.panel = {'mode':'prediction', 'title':'Before you begin',
+                      'period':segment['task_name']+' · Already tracking',
+                      'segment_id':segment['id'], 'draft_key':f"prediction-{segment['id']}", 'rating_due':False}
+        self._expand_mini()
+        self.push_state('mini')
+
+    def _expire_prediction(self, segment_id: int) -> None:
+        with self.lock:
+            if self._closing or not self.pending_prediction or self.pending_prediction['id'] != segment_id:
+                return
+            self._cancel_prediction()
+            if self.panel and self.panel['mode'] == 'prediction':
+                self._close_panel(True)
+                self.push_state()
+
+    def save_prediction(self, segment_id, target='', expected=None):
+        with self.lock:
+            if not self.panel or self.panel['mode'] != 'prediction' or self.panel['segment_id'] != segment_id:
+                return {'error':'This prediction is no longer open.'}
+            try:
+                save_prediction(self.db, segment_id, target, expected)
+            except (ValueError, sqlite3.IntegrityError) as exc:
+                return {'error':str(exc)}
+            self._cancel_prediction()
+            self._close_panel(True)
+            self.push_state()
+            return {'ok':True}
+
+    def save_reflection_outcome(self, segment_id, values, note=''):
+        with self.lock:
+            if not self.panel or self.panel['mode'] != 'wrapup' or self.panel['segment_id'] != segment_id:
+                return {'error':'This wrap-up is no longer open.'}
+            try:
+                save_outcome(self.db, segment_id, values or {})
+                if str(note).strip():
+                    self.db.add_wrapup(segment_id, trim_words(note, NOTE_WORD_LIMIT)[0])
+            except (ValueError, sqlite3.IntegrityError) as exc:
+                return {'error':str(exc)}
+            self._close_panel(True)
+            self.push_state()
+            return {'ok':True}
+
+    def resize_reflection(self, segment_id, height):
+        with self.lock:
+            if not self.mini or not self.panel or self.panel.get('segment_id') != segment_id:
+                return
+            if self.panel['mode'] not in ('prediction', 'wrapup'):
+                return
+            area = window_work_area(self.mini)
+            target = (CHECKIN_WIDTH, min(max(200, int(height)), 560, area[3]-area[1]))
+            current = (self.mini.width, self.mini.height, self.mini.x, self.mini.y)
+            x,y = _anchored_popup_position(current, target, area)
+            self.mini.resize(*target)
+            self.mini.move(x,y)
+            self._queue_mini_shape()
+
+    def get_reflection_history(self, local_date=None):
+        with self.lock:
+            rows = self.db.conn.execute(
+                'SELECT r.*,s.started_at,s.ended_at,s.session_id,s.task_id,t.name task_name,t.color '
+                'FROM session_reflections r JOIN task_segments s ON s.id=r.segment_id '
+                'JOIN tasks t ON t.id=s.task_id ORDER BY s.started_at DESC'
+            ).fetchall()
+            return [{**dict(r),'feelings':json.loads(r['feelings_json'] or '[]')}
+                    for r in rows if not local_date or parse_utc(r['started_at']).astimezone().date().isoformat()==local_date]
 
     def add_task(self, name: str, color: str | None = None, timing_mode='timer') -> dict[str, Any]:
         with self.lock:
@@ -414,7 +531,7 @@ class FocusTimerController:
         checkpoint = self.db.add_checkpoint(self.session_id, utc_iso(), rating_due)
         self.current_checkpoint_id = checkpoint
         self.current_rating_due = self.current_rating_due or rating_due
-        if self.panel and (self.panel['mode'] == 'jot' or getattr(self,'_panel_editing',False)):
+        if self.panel and (self.panel['mode'] in ('jot', 'prediction', 'wrapup') or getattr(self,'_panel_editing',False)):
             return
         if self._mini_hidden:
             if self.bridge:
@@ -438,14 +555,17 @@ class FocusTimerController:
         self.push_state("mini")
 
     def _show_wrapup(self, segment: dict[str, Any]) -> None:
-        if self.panel and self.panel['mode']=='jot':
-            self.queued_wrapup = segment
+        if self.panel:
+            if not any(s['id'] == segment['id'] for s in self.queued_wrapups):
+                self.queued_wrapups.append(segment)
             return
         self.wrapup_segment = segment
         self.panel = {
             "mode": "wrapup", "title": f"Wrap up {segment['task_name']}?",
             "draft_key": f"wrapup-{segment['id']}",
-            "period": f"Optional note · {format_period(segment['started_at'], segment['ended_at'])}",
+            "segment_id": segment['id'], "reflection": reflection(self.db, segment['id']),
+            "period": format_period(segment['started_at'], segment['ended_at']),
+            "task_color": self.db.conn.execute('SELECT color FROM tasks WHERE id=?', (segment['task_id'],)).fetchone()[0],
             "rating_due": False,
         }
         self._expand_mini()
@@ -480,6 +600,8 @@ class FocusTimerController:
             if self.panel and self.panel['mode'] == 'jot':
                 self._finish_jot()
                 return
+            if self.panel and self.panel['mode'] == 'prediction':
+                self._cancel_prediction()
             if self.panel and self.panel["mode"] == "periodic" and self.current_checkpoint_id:
                 self.db.resolve_checkpoint(self.current_checkpoint_id, "deferred")
                 self.current_checkpoint_id = None
@@ -531,9 +653,10 @@ class FocusTimerController:
         self._panel_editing = False
         self.wrapup_segment = None
         self._collapse_mini()
-        if show_queued and self.queued_wrapup:
-            segment, self.queued_wrapup = self.queued_wrapup, None
-            self._show_wrapup(segment)
+        if show_queued and self.queued_wrapups:
+            self._show_wrapup(self.queued_wrapups.pop(0))
+        elif show_queued and self.pending_prediction:
+            self._show_prediction()
         elif show_queued and self.current_checkpoint_id:
             self._show_periodic(self.current_checkpoint_id)
 
@@ -550,6 +673,11 @@ class FocusTimerController:
                 height = CHECKIN_HEIGHT if self.panel and self.panel.get("rating_due") else CHECKIN_SIMPLE_HEIGHT
                 if self.panel and self.panel['mode']=='jot':
                     height = 218
+                if self.panel and self.panel['mode'] == 'prediction':
+                    height = 252
+                if self.panel and self.panel['mode'] == 'wrapup':
+                    height = 480
+                height = min(height, window_work_area(self.mini)[3]-window_work_area(self.mini)[1])
                 current = (self.mini.width, self.mini.height, self.mini.x, self.mini.y)
                 target = (CHECKIN_WIDTH, height)
                 target_x, target_y = _anchored_popup_position(
@@ -706,15 +834,19 @@ class FocusTimerController:
 
     def _finish_jot(self):
         self.panel = None
-        if self.current_checkpoint_id:
-            self._show_periodic(self.current_checkpoint_id)
-        elif getattr(self, '_jot_previous', None):
-            self.panel=self._jot_previous
+        previous = getattr(self, '_jot_previous', None)
+        if previous and previous['mode'] in ('wrapup', 'prediction'):
+            self.panel = previous
             self._expand_mini()
-        elif self.queued_wrapup:
-            segment_id = self.queued_wrapup
-            self.queued_wrapup = None
-            self._show_wrapup(segment_id)
+        elif self.queued_wrapups:
+            self._show_wrapup(self.queued_wrapups.pop(0))
+        elif self.pending_prediction:
+            self._show_prediction()
+        elif self.current_checkpoint_id:
+            self._show_periodic(self.current_checkpoint_id)
+        elif previous:
+            self.panel=previous
+            self._expand_mini()
         else:
             self._collapse_mini()
         self._jot_previous=None
@@ -888,6 +1020,7 @@ class FocusTimerController:
             if self._closing:
                 return False
             self._closing = True
+            self._cancel_prediction()
             self._save_window_geometry("floating", self.mini)
             self._save_window_geometry("dashboard", self.dashboard)
             if self.session_id:
@@ -964,6 +1097,14 @@ class Api:
             return {'ok':True,'summary':summary}
 
     def get_state(self): return self._controller.get_state()
+    def save_prediction(self, segment_id, target='', expected=None):
+        return self._controller.save_prediction(segment_id, target, expected)
+    def save_reflection_outcome(self, segment_id, values, note=''):
+        return self._controller.save_reflection_outcome(segment_id, values, note)
+    def resize_reflection(self, segment_id, height):
+        return self._controller.resize_reflection(segment_id, height)
+    def get_reflection_history(self, local_date=None):
+        return self._controller.get_reflection_history(local_date)
     def set_duration(self, seconds): return self._controller.set_duration(seconds)
     def toggle_session(self): return self._controller.toggle_session()
     def mini_toggle(self): return self._controller.mini_toggle()

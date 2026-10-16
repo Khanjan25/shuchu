@@ -129,7 +129,7 @@ class InsightsTests(unittest.TestCase):
             self.assertEqual(self.db.conn.execute('SELECT color FROM tasks WHERE id=?',(task,)).fetchone()[0],color)
 
     def test_checkin_timeout_respects_editing_and_ten_minutes(self):
-        c=FocusTimerController(self.db);c.start_session();c._checkpoint_due(True)
+        c=FocusTimerController(self.db);c.start_session();c.dismiss_panel();c._checkpoint_due(True)
         checkpoint=c.current_checkpoint_id
         self.assertEqual(c._panel_timer.interval,600)
         c.panel_activity(True);c._timeout_panel(checkpoint)
@@ -212,7 +212,7 @@ class InsightsTests(unittest.TestCase):
         self.assertEqual(quarter['tasks'][0]['seconds'],10800)
     def test_jot_survives_due_checkpoint_and_only_then_presents_it(self):
         c=FocusTimerController(self.db)
-        c.start_session();c.open_jot()
+        c.start_session();c.dismiss_panel();c.open_jot()
         snapshot=c._jot_snapshot['at']
         c._checkpoint_due(True)
         self.assertEqual(c.panel['mode'],'jot')

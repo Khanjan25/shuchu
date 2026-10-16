@@ -100,3 +100,45 @@ do not alter local calendar-day attribution. The summary's best focus period is
 inferred from rated check-in coverage; actual difficulty is an arithmetic mean
 of non-null check-in difficulty ratings within the shop interval. Later history
 edits do not rewrite a previously saved closure snapshot.
+
+## Schema v6: prediction versus outcome
+
+`session_reflections` has at most one record per `task_segments.id`, linked by
+`segment_id`. A task stretch begins on Start or a task switch and ends on Stop,
+switch, shop closure or app lifecycle exit. Repeating timer checkpoints do not
+create extra stretches. Join `task_segments.session_id` to `tracking_sessions`
+for the parent tracking session; task name/color come from `tasks`.
+
+Prediction fields are `target` (up to 160 characters), `expected_discomfort`
+(1–10), and `prediction_saved_at` (UTC, saved before the stretch ends and within
+five minutes of its start). The original saved prediction cannot be overwritten.
+Outcome fields are `actual_discomfort` (1–10), `target_finished` (nullable 0/1),
+`feelings_json` (JSON array of selected labels), `other_feeling` (up to 40
+characters), `interrupted` (nullable 0/1), `interruption` and `response` (each up
+to 240 characters), and `outcome_saved_at` (UTC). Interruption details are stored
+only when `interrupted=1`. These columns represent one significant interruption,
+not a separate interruption table. Feeling labels: anxious, frustrated,
+inadequate, ashamed, bored, overwhelmed, left behind, other.
+
+All unanswered values are NULL, including empty text and unselected feelings.
+A skipped prediction can have a saved outcome and vice versa. A fully skipped
+check creates no row. Do not interpret missing values as zero, No, or no emotion.
+Discomfort measures emotional discomfort (1 none / 5 moderate / 10 extreme),
+independent of focus and difficulty. Existing notes remain only in their existing
+tables; task-wrap-up notes refer to the same segment.
+
+```sql
+SELECT s.id AS segment_id, t.name, s.started_at, s.ended_at, r.target,
+       r.expected_discomfort, r.actual_discomfort,
+       r.actual_discomfort-r.expected_discomfort AS outcome_minus_prediction,
+       r.target_finished, r.feelings_json, r.other_feeling,
+       r.interrupted, r.interruption, r.response,
+       r.prediction_saved_at, r.outcome_saved_at
+FROM session_reflections r
+JOIN task_segments s ON s.id=r.segment_id
+JOIN tasks t ON t.id=s.task_id
+ORDER BY s.started_at;
+```
+
+The difference stays NULL unless both ratings exist. A negative difference means
+reported discomfort was lower than expected; it does not by itself establish why.

@@ -12,7 +12,7 @@ from typing import Any
 from .timeutil import local_context, local_day_bounds, parse_utc, utc_iso
 
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 CORE_TASKS = ("Job Apps", "LeetCode", "ARENA", "Codex")
 CORE_TASK_COLORS = {
     "Job Apps": "#ff6f7e",
@@ -162,6 +162,21 @@ class FocusDatabase:
                 summary_json TEXT
             );
             CREATE UNIQUE INDEX IF NOT EXISTS one_open_shop ON shop_days((1)) WHERE closed_at IS NULL;
+            CREATE TABLE IF NOT EXISTS session_reflections(
+                id INTEGER PRIMARY KEY,
+                segment_id INTEGER NOT NULL UNIQUE REFERENCES task_segments(id),
+                target TEXT CHECK(target IS NULL OR length(target)<=160),
+                expected_discomfort INTEGER CHECK(expected_discomfort BETWEEN 1 AND 10),
+                prediction_saved_at TEXT,
+                actual_discomfort INTEGER CHECK(actual_discomfort BETWEEN 1 AND 10),
+                target_finished INTEGER CHECK(target_finished IN (0,1)),
+                feelings_json TEXT,
+                other_feeling TEXT CHECK(other_feeling IS NULL OR length(other_feeling)<=40),
+                interrupted INTEGER CHECK(interrupted IN (0,1)),
+                interruption TEXT CHECK(interruption IS NULL OR length(interruption)<=240),
+                response TEXT CHECK(response IS NULL OR length(response)<=240),
+                outcome_saved_at TEXT
+            );
             """
         )
         row = self.conn.execute("SELECT version FROM schema_meta LIMIT 1").fetchone()

@@ -2,6 +2,31 @@
 
 A warm, local-first Windows focus timer. Its responsive WebView2 interface stays sharp at Windows display scaling, while the timer keeps repeating without waiting for a check-in and stores exact task/pause periods in analysis-friendly SQLite.
 
+## Quick prediction and outcome check
+
+Consistency matters more than completeness: the goal is a useful, optional check
+at least once a day. Keep this intent in future redesigns.
+
+Starting or switching to a task starts tracking immediately in either timer or
+stopwatch mode. A small dismissible prediction asks for a short target and expected
+emotional discomfort. Save or Skip immediately; it disappears after five minutes
+from the task's start. Predictions save while that task stretch is running and
+cannot be rewritten afterward. No answers are selected for you.
+
+Switching tasks, stopping, or closing shop offers the outgoing task's wrap-up:
+actual discomfort while working overall, target finished (Yes/No), multiple feeling
+labels, and whether progress was interrupted. Selecting interruption reveals one
+short obstacle and response. Finishing and interruption are independent. An
+existing task note can be added from its disclosure, without duplicating it into
+the prediction record. Escape/Skip dismisses any prompt; tracking never waits.
+Jots retain priority. Pausing/resuming does not create another prediction, and
+shutdown/exit does not delay closing for a questionnaire.
+
+Before and after use the same discomfort scale: **1 no discomfort, 5 moderate,
+10 extreme**. Discomfort is separate from task difficulty and focus. Unanswered
+fields remain null. History shows a scrollable comparison for the selected day
+and task, and exports include `session_reflections` joined by `segment_id`.
+
 ## Run from source
 
 Use the interview environment required for this repository:

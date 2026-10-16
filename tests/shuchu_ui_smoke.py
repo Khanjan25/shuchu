@@ -94,7 +94,7 @@ def main():
             apply_app_icon(dash)
             time.sleep(.2)
             assert dash.native.Icon is not None
-            c.start_session();c.open_jot()
+            c.start_session();c.dismiss_panel();c.open_jot()
             mini.evaluate_js("document.querySelector('#note').value='Important idea that must survive';")
             c._checkpoint_due(True)
             assert mini.evaluate_js("document.querySelector('#note').value")=='Important idea that must survive'
