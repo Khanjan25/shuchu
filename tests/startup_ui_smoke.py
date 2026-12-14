@@ -27,11 +27,46 @@ def main():
                 assert not controller.mini.native.Visible
                 assert dash.evaluate_js("document.querySelector('#today').classList.contains('active')")
                 assert not controller.timer.running
+                from System.Windows.Forms import Screen
+                def on_screen():
+                    mini=controller.mini.native
+                    assert mini.Visible,'Floating timer is hidden'
+                    assert str(mini.WindowState)=='Normal'
+                    area=Screen.FromControl(mini).WorkingArea
+                    assert area.Contains(mini.Bounds),f'Off-screen floating timer: {mini.Bounds}, work area: {area}'
+                def wait_until(check):
+                    for _ in range(100):
+                        if check():return
+                        time.sleep(.05)
+                    raise AssertionError('UI transition timed out')
+                controller.db.set_setting('floating_geometry',{'width':160,'height':160,'x':1600,'y':680})
                 controller.show_mini()
                 assert controller.mini.native.Visible and not dash.native.Visible
+                on_screen()
                 controller.show_dashboard()
                 assert dash.native.Visible and not controller.mini.native.Visible
-                print('Production startup: maximized Today, mini toggle and return verified',flush=True)
+                controller.db.set_setting('floating_geometry',{'width':160,'height':160,'x':-16000,'y':-16000})
+                dash.evaluate_js("document.querySelector('#showMiniButton').click()")
+                wait_until(lambda:not dash.native.Visible)
+                on_screen()
+                controller.start_session()
+                wait_until(lambda:controller.panel and controller.panel['mode']=='prediction')
+                controller.mini.evaluate_js("document.querySelector('#saveCheckin').click()")
+                wait_until(lambda:controller.panel is None)
+                on_screen()
+                controller.show_dashboard()
+                assert dash.native.Visible and not controller.mini.native.Visible
+                dash.evaluate_js("document.querySelector('#showMiniButton').click()")
+                wait_until(lambda:not dash.native.Visible)
+                on_screen()
+                controller._checkpoint_due(True)
+                controller.dismiss_panel()
+                on_screen()
+                controller.stop_session();controller.dismiss_panel()
+                on_screen()
+                controller.show_dashboard()
+                assert dash.native.Visible
+                print('Production startup: stale positions repaired; mini, prediction submit, check-in dismiss and dashboard recovery verified',flush=True)
             except BaseException as exc:
                 import traceback
                 traceback.print_exc();errors.append(exc)

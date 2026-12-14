@@ -131,3 +131,10 @@ the left axis; amber diamonds are opening times on the right. Task-colored bars
 show the work breakdown. The dotted average includes zero-work calendar days
 in the selected range; absent opening records are never invented. Shop history
 is scrollable below heatmaps. No existing timestamps are changed by these views.
+
+The floating timer's saved position is checked against the current monitor work
+area when shown and whenever a popup collapses. Old off-screen positions from
+another monitor or display scale are brought fully on-screen and saved again.
+Switching views shows the destination before hiding the other window; a failed
+compact restoration returns to the dashboard. Hidden/minimized window positions
+are never saved as the user's preferred geometry.

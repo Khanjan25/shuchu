@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 from datetime import datetime
 import json
+import logging
 from pathlib import Path
 import re
 import sqlite3
@@ -59,6 +60,15 @@ def _ui_file(name: str) -> str:
     return str(Path(__file__).resolve().parent / "ui" / name)
 
 
+def _visible_mini_geometry(geometry, work_area):
+    """Keep the whole compact timer reachable after display/scale changes."""
+    width,height,x,y=geometry
+    left,top,right,bottom=work_area
+    side=width if 160<=width<=600 and abs(width-height)<=24 else DEFAULT_MINI_SIZE
+    side=min(side,right-left,bottom-top)
+    return side,side,max(left,min(x,right-side)),max(top,min(y,bottom-side))
+
+
 def _anchored_popup_position(
     current: tuple[int, int, int, int], target: tuple[int, int],
     work_area: tuple[int, int, int, int],
@@ -104,6 +114,7 @@ class FocusTimerController:
         self._exit_ready = False
         self._exit_requested = threading.Event()
         self._mini_hidden = False
+        self._window_mode = 'dashboard'
         self._ready = {"mini": False, "dashboard": False}
         self.bridge: NativeWindowsBridge | None = None
         self.mini: webview.Window | None = None
@@ -152,7 +163,7 @@ class FocusTimerController:
             # WebView2's transparent-window initialization can show the mini
             # after our first hide. Reassert the selected startup view once
             # navigation has finished, without stealing focus.
-            if self.dashboard and getattr(self.dashboard.native, 'Visible', False):
+            if self._window_mode != 'mini':
                 self.mini.hide()
         self.push_state(name)
 
@@ -195,11 +206,12 @@ class FocusTimerController:
     ) -> None:
         if window and not (key == "floating" and self.panel and not force):
             native=getattr(window,'native',None)
-            if native is not None and str(native.WindowState) != 'Normal':
+            if native is not None and (str(native.WindowState) != 'Normal' or not native.Visible):
                 return  # Never persist Windows' minimized sentinel coordinates.
-            self.db.set_setting(f"{key}_geometry", {
-                "width": window.width, "height": window.height, "x": window.x, "y": window.y,
-            })
+            bounds=(window.width,window.height,window.x,window.y)
+            if key=='floating':
+                bounds=_visible_mini_geometry(bounds,window_work_area(window))
+            self.db.set_setting(f"{key}_geometry",dict(zip(('width','height','x','y'),bounds)))
 
     def _tasks(self) -> list[dict[str, Any]]:
         return [
@@ -662,14 +674,14 @@ class FocusTimerController:
 
     def _expand_mini(self) -> None:
         self._mini_hidden = False
-        if self.dashboard:
-            self.dashboard.hide()
+        self._window_mode = 'mini'
         if self.mini:
             try:
                 # Keep the user's compact square so dismissing a prompt restores
                 # the exact size and position they chose.
                 if abs(self.mini.width - self.mini.height) <= 24:
                     self._save_window_geometry("floating", self.mini, force=True)
+                self.mini.restore()
                 height = CHECKIN_HEIGHT if self.panel and self.panel.get("rating_due") else CHECKIN_SIMPLE_HEIGHT
                 if self.panel and self.panel['mode']=='jot':
                     height = 218
@@ -687,21 +699,33 @@ class FocusTimerController:
                 self.mini.move(target_x, target_y)
                 self.mini.show()
                 self._queue_mini_shape()
+                if self.dashboard:
+                    self.dashboard.hide()
             except Exception:
-                pass
+                logging.exception('Could not show check-in window')
+                self.show_dashboard()
 
     def _collapse_mini(self) -> None:
+        if self._restore_compact_mini() and self._window_mode == 'mini':
+            self.mini.show()
+
+    def _restore_compact_mini(self) -> bool:
         if self.mini:
             try:
                 compact = _geometry(
                     self.db.get_setting("floating_geometry", {}),
                     (DEFAULT_MINI_SIZE, DEFAULT_MINI_SIZE, 42, 80),
                 )
+                self.mini.restore()
+                compact=_visible_mini_geometry(compact,window_work_area(self.mini))
                 self.mini.resize(compact[0], compact[1])
                 self.mini.move(compact[2], compact[3])
+                self.db.set_setting('floating_geometry',dict(zip(('width','height','x','y'),compact)))
                 self._queue_mini_shape()
+                return True
             except Exception:
-                pass
+                logging.exception('Could not restore floating timer')
+        return False
 
     def resize_mini(self, size: int) -> None:
         """Resize the frameless compact timer while keeping it square."""
@@ -960,28 +984,39 @@ class FocusTimerController:
         return {"message": f"Exported to {result.parent}"}
 
     def show_dashboard(self, view: str = "today") -> None:
-        self._mini_hidden = False
-        if self.mini:
-            self.mini.hide()
-        if self.dashboard:
-            show_main_window(self.dashboard)
-            if self._ready["dashboard"]:
-                self.dashboard.evaluate_js(f"setView({json.dumps(view)})")
+        with self.lock:
+            self._mini_hidden = False
+            self._window_mode = 'dashboard'
+            if self.dashboard:
+                show_main_window(self.dashboard)
+                if self.mini:
+                    self._save_window_geometry('floating',self.mini)
+                    self.mini.hide()
+                if self._ready["dashboard"]:
+                    self.dashboard.evaluate_js(f"setView({json.dumps(view)})")
 
     def show_mini(self) -> None:
-        self._mini_hidden = False
-        if self.dashboard:
-            self.dashboard.hide()
-        if self.mini:
-            self.mini.show()
-            self.mini.restore()
-            self._queue_mini_shape()
-        if self.current_checkpoint_id and not self.panel:
-            self._show_periodic(self.current_checkpoint_id)
+        with self.lock:
+            self._mini_hidden = False
+            self._window_mode = 'mini'
+            if self.panel:
+                self._expand_mini()
+                return
+            if self.mini:
+                if not self._restore_compact_mini():
+                    self.show_dashboard()
+                    return
+                self.mini.show()
+                self._queue_mini_shape()
+                if self.dashboard:
+                    self.dashboard.hide()
+            if self.current_checkpoint_id and not self.panel:
+                self._show_periodic(self.current_checkpoint_id)
 
     def hide_to_tray(self) -> None:
         self._save_window_geometry("floating", self.mini)
         self._mini_hidden = True
+        self._window_mode = 'tray'
         if self.mini:
             self.mini.hide()
         if self.bridge:
