@@ -12,3 +12,5 @@ tmp*/
 build/
 dist/
 *.spec
+.venv/
+.demo-data/

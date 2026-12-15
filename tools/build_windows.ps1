@@ -1,9 +1,9 @@
 $ErrorActionPreference = 'Stop'
-$python = 'D:\ae_interview\.venv\Scripts\python.exe'
+. (Join-Path $PSScriptRoot 'python.ps1')
 
 & $python -c "import PyInstaller" 2>$null
 if ($LASTEXITCODE -ne 0) {
-    throw 'PyInstaller is not installed in the approved environment. Obtain approval before installing it.'
+    throw 'PyInstaller is missing. Run: pip install -r requirements-dev.txt'
 }
 
 $uiArguments = @()

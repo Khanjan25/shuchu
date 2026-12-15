@@ -1,3 +1,3 @@
 $ErrorActionPreference = 'Stop'
-& 'D:\ae_interview\.venv\Scripts\python.exe' -m unittest discover -v
-
+. (Join-Path $PSScriptRoot 'python.ps1')
+& $python -m unittest discover -v
