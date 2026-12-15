@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<!-- A made-up, unbranded job application used only as a screenshot backdrop.
+     Every name, company and detail here is fictional placeholder data. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Apply · Software Engineer</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; }
+  body { margin: 0; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; color: #1f2933; background: #f4f6f9; }
+  header { height: 64px; display: flex; align-items: center; gap: 12px; padding: 0 48px; background: #fff; border-bottom: 1px solid #e3e8ef; }
+  .logo { width: 30px; height: 30px; border-radius: 8px; background: linear-gradient(135deg, #3f6ad8, #2bb3a3); }
+  header b { font-size: 17px; }
+  header span { color: #6b7785; margin-left: auto; }
+  main { display: grid; grid-template-columns: 300px 1fr; gap: 32px; max-width: 1240px; margin: 32px auto; padding: 0 48px; }
+  aside, section { background: #fff; border: 1px solid #e3e8ef; border-radius: 12px; padding: 24px; }
+  aside h2 { margin: 0 0 4px; font-size: 20px; }
+  aside p { margin: 0 0 16px; color: #6b7785; }
+  .step { display: flex; align-items: center; gap: 10px; padding: 10px 0; color: #6b7785; }
+  .step i { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #c8d1dc; font: 600 12px/20px "Segoe UI"; text-align: center; font-style: normal; }
+  .step.done i { background: #2bb3a3; border-color: #2bb3a3; color: #fff; }
+  .step.now { color: #1f2933; font-weight: 600; }
+  .step.now i { border-color: #3f6ad8; color: #3f6ad8; }
+  section h1 { margin: 0 0 4px; font-size: 24px; }
+  section > p { margin: 0 0 24px; color: #6b7785; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 24px; }
+  label { display: block; font-weight: 600; font-size: 13px; margin-bottom: 6px; }
+  .field { height: 42px; border: 1px solid #c8d1dc; border-radius: 8px; padding: 9px 12px; background: #fff; }
+  .wide { grid-column: 1 / -1; }
+  .file { display: flex; align-items: center; gap: 10px; border-style: dashed; }
+  .file b { color: #3f6ad8; }
+  .area { height: 132px; }
+  .area::after { content: "|"; color: #3f6ad8; animation: none; }
+  .actions { display: flex; justify-content: space-between; margin-top: 28px; }
+  button { height: 42px; padding: 0 22px; border-radius: 8px; border: 1px solid #c8d1dc; background: #fff; font: 600 14px "Segoe UI"; }
+  button.primary { background: #3f6ad8; border-color: #3f6ad8; color: #fff; }
+  .taskbar { position: fixed; left: 0; right: 0; bottom: 0; height: 40px; display: flex; align-items: center; gap: 6px; padding: 0 8px; background: #1b1f27; color: #e8ebf0; font-size: 12px; }
+  .taskbar .start { width: 40px; height: 40px; display: grid; place-items: center; }
+  .taskbar .start::before { content: ""; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #9fb4d9; }
+  .taskbar .app { width: 40px; height: 40px; display: grid; place-items: center; }
+  .taskbar .app::before { content: ""; width: 20px; height: 20px; border-radius: 5px; background: var(--c); }
+  .taskbar .app.on { box-shadow: inset 0 -2px #7aa7ff; background: rgba(255,255,255,.06); }
+  .taskbar .clock { margin-left: auto; text-align: right; line-height: 1.25; padding-right: 8px; }
+</style>
+</head>
+<body>
+<header><div class="logo"></div><b>Northwind Labs</b><span>Careers</span></header>
+<main>
+  <aside>
+    <h2>Software Engineer</h2>
+    <p>New Grad · Remote</p>
+    <div class="step done"><i>✓</i>Contact details</div>
+    <div class="step done"><i>✓</i>Resume</div>
+    <div class="step now"><i>3</i>Experience</div>
+    <div class="step"><i>4</i>Questions</div>
+    <div class="step"><i>5</i>Review</div>
+  </aside>
+  <section>
+    <h1>Experience</h1>
+    <p>Tell us about the work you are most proud of.</p>
+    <div class="grid">
+      <div><label>Most recent title</label><div class="field">Graduate Research Assistant</div></div>
+      <div><label>Organization</label><div class="field">Example University</div></div>
+      <div><label>Start date</label><div class="field">08 / 2024</div></div>
+      <div><label>End date</label><div class="field">05 / 2026</div></div>
+      <div class="wide"><label>Resume</label><div class="field file">📄 <b>alex-rivera-resume.pdf</b> uploaded</div></div>
+      <div class="wide"><label>Describe a project you built end to end</label>
+        <div class="field area">I built a desktop app that tracks where my time and focus go. It asks short questions while I work and turns the answers into weekly patterns. Every bug I found became a test</div></div>
+      <div><label>Portfolio link</label><div class="field">https://example.com/alex</div></div>
+      <div><label>Earliest start date</label><div class="field">Immediately</div></div>
+    </div>
+    <div class="actions"><button>Back</button><button class="primary">Save and continue</button></div>
+  </section>
+</main>
+<div class="taskbar">
+  <div class="start"></div>
+  <div class="app on" style="--c:#3f6ad8"></div>
+  <div class="app" style="--c:#e0a33a"></div>
+  <div class="app" style="--c:#43a36b"></div>
+  <div class="app" style="--c:#7b5cd6"></div>
+  <div class="clock">2:15 PM<br>12/14/2026</div>
+</div>
+</body>
+</html>

@@ -14,6 +14,7 @@ After a few weeks the answers show patterns: which tasks I show up for, when my 
 
 ## What it does
 
+- **Your own tasks.** A fresh install starts with four placeholder tasks, Task 1 to Task 4. Rename and recolor them in Settings, and add more.
 - **Timer and stopwatch tasks.** Countdown tasks repeat automatically at each checkpoint. Stopwatch tasks count up with no prompts. Each task has its own color everywhere it appears.
 - **Gentle check-ins.** A short note, plus focus (1–5) and difficulty (1–10) on a slower cadence. Escape dismisses any prompt. Missed periods roll into the next window.
 - **Prediction vs. outcome.** When a task starts, you can predict a target and how uncomfortable it will feel. When it ends, you record what happened, so the gap becomes visible.
@@ -26,9 +27,9 @@ After a few weeks the answers show patterns: which tasks I show up for, when my 
 |---|---|
 | ![Session notes, summary stats and task share](docs/screenshots/today-insights.png) | ![Daily opening time, hours worked and time by day](docs/screenshots/history.png) |
 
-The floating timer stays on top of whatever you are working on. Below it is shown at its real size, in the bottom-right corner of a 1080p screen:
+The floating timer stays on top of whatever you are working on, just above the taskbar. Here it is on a 1080p screen during a job application (the form is a made-up example):
 
-<img src="docs/screenshots/floating-timer.png" alt="The floating timer at real size in the corner of the screen, over a dimmed dashboard" width="960">
+![The floating timer set to Job Apps, in the bottom-right corner above the taskbar, over a sample job application form](docs/screenshots/floating-timer.png)
 
 ## Engineering notes
 
@@ -43,7 +44,7 @@ The floating timer stays on top of whatever you are working on. Below it is show
 
 I built Shuchu test-first with Codex. Codex wrote code and tests, debugged, and took its own screenshots of the running app to fix layout problems. I wrote the requirements, made the design calls, tested it daily, and used Git checkpoints so any change could be rolled back. The first interface was rough, so I showed Codex a habit-tracking app I liked as a reference, and the design improved from there.
 
-One rule held throughout: every bug becomes a fix plus a test, a line in the sand so the same bug can't come back. The repository has 65 unit tests and 7 scripts that drive the real Windows UI. A few bugs I found by using it every day:
+One rule held throughout: every bug becomes a fix plus a test, a line in the sand so the same bug can't come back. The repository has 66 unit tests and 7 scripts that drive the real Windows UI. A few bugs I found by using it every day:
 
 - **A task that ran overnight.** After a forced shutdown, History showed a task running into the next day, because recovery treated the next launch as the task's end. I caught it by comparing the timestamps with when I actually stopped. Recovery now ends at the last saved heartbeat.
 - **Two definitions of "today."** Some Today metrics included yesterday's activity while other views used calendar days. Now one shared time range drives every Today number, chart and note.

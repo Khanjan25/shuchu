@@ -77,8 +77,22 @@ def main() -> None:
         save(image, scale, name)
         return image, scale
 
+    def render_backdrop(scale: float):
+        """Render the made-up job application page as a 1920x1080 screen."""
+        import subprocess
+        import tempfile
+        edge = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Microsoft/Edge/Application/msedge.exe"
+        page = Path(__file__).with_name("demo_background.html").resolve().as_uri()
+        with tempfile.TemporaryDirectory() as folder:
+            shot = Path(folder) / "backdrop.png"
+            subprocess.run([str(edge), "--headless", "--disable-gpu", "--hide-scrollbars",
+                            f"--user-data-dir={folder}", f"--force-device-scale-factor={scale}",
+                            "--window-size=1920,1080", f"--screenshot={shot}", page],
+                           check=True, capture_output=True, timeout=60)
+            return Image.open(shot).convert("RGB")
+
     def floating_in_context(background, mini, scale: float) -> None:
-        """Place the floating timer at true size over a dimmed dashboard.
+        """Place the floating timer just above the taskbar of a work screen.
 
         PrintWindow ignores the window's rounded region, so the corners are
         masked here to match apply_rounded_window's 20 px radius.
@@ -89,21 +103,15 @@ def main() -> None:
         ImageDraw.Draw(mask).rounded_rectangle(
             (0, 0, mask.width - 1, mask.height - 1), radius=radius * supersample, fill=255)
         mask = mask.resize(mini.size, Image.LANCZOS)
-        scene = ImageEnhance.Brightness(background.filter(ImageFilter.GaussianBlur(3 * scale))).enhance(0.55)
-        margin = round(48 * scale)
-        x, y = scene.width - mini.width - margin, scene.height - mini.height - margin
+        scene = background.copy()
+        margin, taskbar = round(12 * scale), round(40 * scale)
+        x, y = scene.width - mini.width - margin, scene.height - taskbar - mini.height - margin
         shadow = Image.new("L", scene.size, 0)
-        offset = round(10 * scale)
-        shadow.paste(mask, (x, y + offset))
-        shadow = shadow.filter(ImageFilter.GaussianBlur(18 * scale))
-        scene = Image.composite(Image.new("RGB", scene.size, (0, 0, 0)), scene, shadow.point(lambda v: v * 0.8))
+        shadow.paste(mask, (x, y + round(6 * scale)))
+        shadow = shadow.filter(ImageFilter.GaussianBlur(14 * scale))
+        scene = Image.composite(Image.new("RGB", scene.size, (0, 0, 0)), scene, shadow.point(lambda v: v * 0.45))
         scene.paste(mini, (x, y), mask)
-        # Keep the bottom-right 960x540 of the screen at device resolution, so
-        # the README can show it at width 960 with the timer at its real size.
-        w, h = round(960 * scale), round(540 * scale)
-        scene = scene.crop((scene.width - w, scene.height - h, scene.width, scene.height))
-        scene.save(out / "floating-timer.png", optimize=True)
-        print("saved", out / "floating-timer.png", scene.size, flush=True)
+        save(scene, scale, "floating-timer")
 
     def start(callback, **kwargs):
         def run():
@@ -128,11 +136,14 @@ def main() -> None:
                 dash.evaluate_js("document.querySelector('.history-rating-chart').scrollIntoView({block:'start'});"
                                  "document.querySelectorAll('.daily-scroll').forEach(e=>e.scrollLeft=e.scrollWidth)")
                 grab(dash, "history")
-                dash.evaluate_js("setView('today')")
-                background, scale = snapshot(dash, 3)
+                controller.select_task(1)  # Job Apps, to match the backdrop
+                time.sleep(1)
+                controller.dismiss_panel()
                 controller.show_mini()
-                mini, _ = snapshot(controller.mini)
-                floating_in_context(background, mini, scale)
+                time.sleep(1)
+                controller.dismiss_panel()
+                mini, scale = snapshot(controller.mini)
+                floating_in_context(render_backdrop(scale), mini, scale)
             except BaseException as exc:  # surface failures after the UI closes
                 import traceback
                 traceback.print_exc()
