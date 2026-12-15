@@ -4,7 +4,7 @@ I found these three bugs by using Shuchu every day. Each one has a test now.
 
 ## A task that ran overnight
 
-Windows forced a shutdown while a task was running. The next day History showed that task running through the night. I compared its timestamps with when I'd stopped working and they didn't match.
+One night Windows forced a shutdown while a task was running. The next day History showed that task running through the night. I compared its timestamps with when I'd stopped working and they didn't match.
 
 When Shuchu opened again it found a session with no end time, and it used the time of that launch as the end. So every hour the computer was off counted as work.
 
@@ -14,7 +14,7 @@ The tests are `test_crash_recovery_ends_at_last_heartbeat` and `test_crash_recov
 
 ## Yesterday's work in Today
 
-Some numbers in Today included work from the day before, while other views started at midnight. A session that ran past midnight could bring yesterday's notes and ratings with it.
+Some numbers in Today included work from the day before, while other views started at midnight. For example, a session that ran past midnight could bring yesterday's notes and ratings with it.
 
 I asked for one time range that every number, chart and note in Today follows. It runs from midnight to now and you can change the hours at the top of the page. A session that crosses midnight only counts the part inside the range.
 
