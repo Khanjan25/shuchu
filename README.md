@@ -4,7 +4,7 @@ A local-first Windows focus timer that asks short questions while you work, so t
 
 ![Today dashboard with the running timer and a 24-hour task clock](docs/screenshots/today.png)
 
-*Dashboard screenshots use synthetic demo data from [`tools/seed_demo_data.py`](tools/seed_demo_data.py).*
+*Dashboard screenshots use [generated demo data](tools/seed_demo_data.py).*
 
 ## Why I built it
 
@@ -14,20 +14,20 @@ After a few weeks the answers show patterns: which tasks I show up for, when my 
 
 ## What it does
 
-- **Your own tasks.** A fresh install starts with four placeholder tasks, Task 1 to Task 4. Rename and recolor them in Settings, and add more.
-- **Timer and stopwatch tasks.** Countdown tasks repeat automatically at each checkpoint. Stopwatch tasks count up with no prompts. Each task has its own color everywhere it appears.
+- **Your own tasks.** A fresh install starts with four placeholders to rename and recolor in Settings. Add more as you need them.
+- **Timer and stopwatch tasks.** Countdown tasks repeat automatically at each checkpoint. Stopwatch tasks count up with no prompts.
 - **Gentle check-ins.** A short note, plus focus (1–5) and difficulty (1–10) on a slower cadence. Escape dismisses any prompt. Missed periods roll into the next window.
-- **Prediction vs. outcome.** When a task starts, you can predict a target and how uncomfortable it will feel. When it ends, you record what happened, so the gap becomes visible.
-- **Today view.** The live timer, a 24-hour task clock, session notes, rated focus through the day, and task share.
-- **History.** Every session with its task timeline and notes, a daily opening-time and hours chart, time by day, and per-task heatmaps. Past entries can be corrected, and every correction is kept in audit tables.
-- **Floating timer.** A small, square, always-on-top window for switching tasks without opening the dashboard.
+- **Prediction vs. outcome.** When a task starts, you can predict a target and how uncomfortable it will feel. When it ends, you record what happened.
+- **Today view.** The day so far: time per task, notes and focus.
+- **History.** Sessions, daily hours and per-task heatmaps. Past entries can be corrected, and every correction is kept in audit tables.
+- **Floating timer.** Switch tasks, pause or jot a thought without opening the dashboard.
 - **Your data stays yours.** One SQLite file on your machine. No account, network calls, or telemetry. Export to CSV and JSONL for your own analysis.
 
-| Today's notes and summary | History: opening time and hours worked |
+| Today | History |
 |---|---|
 | ![Session notes, summary stats and task share](docs/screenshots/today-insights.png) | ![Daily opening time, hours worked and time by day](docs/screenshots/history.png) |
 
-The floating timer stays on top of whatever you are working on. Here it is over a job board:
+The floating timer stays on top of whatever you are working on.
 
 ![The floating timer set to Job Apps in the bottom-right corner of the screen, over a job board](docs/screenshots/floating-timer.png)
 
@@ -44,7 +44,7 @@ The floating timer stays on top of whatever you are working on. Here it is over 
 
 I built Shuchu test-first with Codex. Codex wrote code and tests, debugged, and took its own screenshots of the running app to fix layout problems. I wrote the requirements, made the design calls, tested it daily, and used Git checkpoints so any change could be rolled back. The first interface was rough, so I showed Codex a habit-tracking app I liked as a reference, and the design improved from there.
 
-One rule held throughout: every bug becomes a fix plus a test, a line in the sand so the same bug can't come back. The repository has 66 unit tests and 7 scripts that drive the real Windows UI. A few bugs I found by using it every day:
+One rule held throughout: every bug becomes a fix plus a test, a line in the sand. The repository has 66 unit tests and 7 scripts that drive the real Windows UI. A few bugs I found by using it every day:
 
 - **A task that ran overnight.** After a forced shutdown, History showed a task running into the next day, because recovery treated the next launch as the task's end. I caught it by comparing the timestamps with when I actually stopped. Recovery now ends at the last saved heartbeat.
 - **Two definitions of "today."** Some Today metrics included yesterday's activity while other views used calendar days. Now one shared time range drives every Today number, chart and note.
@@ -74,7 +74,7 @@ $env:FOCUS_TIMER_HOME = (Resolve-Path .demo-data).Path
 .\.venv\Scripts\python.exe run_focus_timer.py
 ```
 
-The generator writes about four months of made-up sessions, notes and ratings. To regenerate the dashboard screenshots from that data:
+To regenerate the dashboard screenshots from that data:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
