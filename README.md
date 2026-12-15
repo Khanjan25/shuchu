@@ -8,7 +8,7 @@ Shuchu is a Windows app I built to understand where my time and focus go. It ask
 
 ## Why I built it
 
-I wanted to know when I break from work, what pulls me off track, which work gives me energy and which drains it. Tracking only works if you keep doing it and I knew I wouldn't keep up one more habit. So the app does the remembering. It checks in on a timer and when I switch tasks, and asks how focused I was, how hard the work felt and what distracted me. The timer keeps running while I answer and I can skip any question.
+I wanted to know when I break from work, what pulls me off track, which work gives me energy and which drains it. Tracking only works if you keep doing it and I knew I wouldn't keep up one more habit. So the app does the remembering. Every 30 minutes it asks what moved forward or what got in the way. Every 90 minutes it also asks how focused I was and how hard the work felt. When I switch tasks, it asks how the last one went. The timer keeps running while I answer and I can skip any question.
 
 After a few weeks I can see what tends to pull me off track and plan around it. I use Shuchu every day.
 
