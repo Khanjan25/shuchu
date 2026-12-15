@@ -26,7 +26,9 @@ After a few weeks the answers show patterns: which tasks I show up for, when my 
 |---|---|
 | ![Session notes, summary stats and task share](docs/screenshots/today-insights.png) | ![Daily opening time, hours worked and time by day](docs/screenshots/history.png) |
 
-<img src="docs/screenshots/floating-timer.png" alt="Floating mini timer" width="167" align="right">
+The floating timer stays on top of whatever you are working on. Below it is shown at its real size, in the bottom-right corner of a 1080p screen:
+
+<img src="docs/screenshots/floating-timer.png" alt="The floating timer at real size in the corner of the screen, over a dimmed dashboard" width="960">
 
 ## Engineering notes
 
@@ -39,7 +41,7 @@ After a few weeks the answers show patterns: which tasks I show up for, when my 
 
 ## How I built it
 
-I built Shuchu test-first with an AI coding agent (OpenAI Codex). The agent wrote code and tests, debugged, and took its own screenshots of the running app to fix layout problems. I set the direction, reviewed the work, and used Git checkpoints so any change could be rolled back. The first interface was rough, so I showed the agent a habit-tracking app I liked as a reference, and the design improved from there.
+I built Shuchu test-first with Codex. Codex wrote code and tests, debugged, and took its own screenshots of the running app to fix layout problems. I wrote the requirements, made the design calls, tested it daily, and used Git checkpoints so any change could be rolled back. The first interface was rough, so I showed Codex a habit-tracking app I liked as a reference, and the design improved from there.
 
 One rule held throughout: every bug becomes a fix plus a test, a line in the sand so the same bug can't come back. The repository has 65 unit tests and 7 scripts that drive the real Windows UI. A few bugs I found by using it every day:
 
@@ -47,7 +49,7 @@ One rule held throughout: every bug becomes a fix plus a test, a line in the san
 - **Two definitions of "today."** Some Today metrics included yesterday's activity while other views used calendar days. Now one shared time range drives every Today number, chart and note.
 - **A deadlock on close.** Closing the dashboard while the timer controller was busy locked the UI thread against the controller. The shutdown order was changed and a regression test drives the real close event.
 
-The biggest lesson: tests and screenshots check parts, but the experience is the whole flow, and every part can pass while the flow breaks. When that happened, I had the agent fix the flow and add tests for similar cases.
+The biggest lesson: tests and screenshots check parts, but the experience is the whole flow, and every part can pass while the flow breaks. When that happened, I had Codex fix the flow and add tests for similar cases.
 
 ## Run it
 

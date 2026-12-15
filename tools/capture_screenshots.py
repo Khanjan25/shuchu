@@ -23,7 +23,7 @@ def main() -> None:
     import ctypes
     from ctypes import wintypes
     import webview
-    from PIL import Image
+    from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
     user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
     user32.GetWindowDC.restype = gdi32.CreateCompatibleDC.restype = ctypes.c_void_p
     gdi32.CreateCompatibleBitmap.restype = ctypes.c_void_p
@@ -39,7 +39,8 @@ def main() -> None:
     original_start = webview.start
     errors: list[BaseException] = []
 
-    def grab(window, name: str, delay: float = 2.5) -> None:
+    def snapshot(window, delay: float = 2.5):
+        """Return the window's pixels at device resolution and its DPI scale."""
         # PrintWindow renders the window itself, so overlapping windows and
         # desktop notifications never end up in the image.
         time.sleep(delay)
@@ -63,10 +64,46 @@ def main() -> None:
         if str(window.native.WindowState) == "Maximized":  # trim the hidden resize border
             border = round(8 * scale)
             image = image.crop((border, border, width - border, height - border))
+        return image, scale
+
+    def save(image, scale: float, name: str) -> None:
         if scale > 1:  # README images at 1x keep the repository small
             image = image.resize((round(image.width / scale), round(image.height / scale)), Image.LANCZOS)
         image.save(out / f"{name}.png", optimize=True)
         print("saved", out / f"{name}.png", image.size, flush=True)
+
+    def grab(window, name: str, delay: float = 2.5):
+        image, scale = snapshot(window, delay)
+        save(image, scale, name)
+        return image, scale
+
+    def floating_in_context(background, mini, scale: float) -> None:
+        """Place the floating timer at true size over a dimmed dashboard.
+
+        PrintWindow ignores the window's rounded region, so the corners are
+        masked here to match apply_rounded_window's 20 px radius.
+        """
+        supersample = 4
+        radius = 20 * scale
+        mask = Image.new("L", (mini.width * supersample, mini.height * supersample), 0)
+        ImageDraw.Draw(mask).rounded_rectangle(
+            (0, 0, mask.width - 1, mask.height - 1), radius=radius * supersample, fill=255)
+        mask = mask.resize(mini.size, Image.LANCZOS)
+        scene = ImageEnhance.Brightness(background.filter(ImageFilter.GaussianBlur(3 * scale))).enhance(0.55)
+        margin = round(48 * scale)
+        x, y = scene.width - mini.width - margin, scene.height - mini.height - margin
+        shadow = Image.new("L", scene.size, 0)
+        offset = round(10 * scale)
+        shadow.paste(mask, (x, y + offset))
+        shadow = shadow.filter(ImageFilter.GaussianBlur(18 * scale))
+        scene = Image.composite(Image.new("RGB", scene.size, (0, 0, 0)), scene, shadow.point(lambda v: v * 0.8))
+        scene.paste(mini, (x, y), mask)
+        # Keep the bottom-right 960x540 of the screen at device resolution, so
+        # the README can show it at width 960 with the timer at its real size.
+        w, h = round(960 * scale), round(540 * scale)
+        scene = scene.crop((scene.width - w, scene.height - h, scene.width, scene.height))
+        scene.save(out / "floating-timer.png", optimize=True)
+        print("saved", out / "floating-timer.png", scene.size, flush=True)
 
     def start(callback, **kwargs):
         def run():
@@ -91,8 +128,11 @@ def main() -> None:
                 dash.evaluate_js("document.querySelector('.history-rating-chart').scrollIntoView({block:'start'});"
                                  "document.querySelectorAll('.daily-scroll').forEach(e=>e.scrollLeft=e.scrollWidth)")
                 grab(dash, "history")
+                dash.evaluate_js("setView('today')")
+                background, scale = snapshot(dash, 3)
                 controller.show_mini()
-                grab(controller.mini, "floating-timer")
+                mini, _ = snapshot(controller.mini)
+                floating_in_context(background, mini, scale)
             except BaseException as exc:  # surface failures after the UI closes
                 import traceback
                 traceback.print_exc()
