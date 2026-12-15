@@ -4,7 +4,7 @@ These are the exact rules the app follows. The [README](../README.md) has the ov
 
 ## Timer and stopwatch
 
-- A timer task runs in cycles of any length from one second up. The next cycle starts by itself, even while a check-in is open.
+- A timer task runs in cycles of 30 minutes by default. You can set any length from one second up. The next cycle starts by itself, even while a check-in is open.
 - A stopwatch task counts up and has no check-ins.
 - Switching tasks ends the old task right away and starts the new one. Going back to a timer task starts a full cycle.
 - Paused time never counts toward a task.

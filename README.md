@@ -8,15 +8,15 @@ Shuchu is a Windows app I built to understand where my time and focus go. It ask
 
 ## Why I built it
 
-I wanted to know when I break from work, what pulls me off track, which work gives me energy and which drains it. Tracking only works if you keep doing it and I knew I wouldn't keep up one more habit. So the app does the remembering. Every 30 minutes it asks what moved forward or what got in the way. Every 90 minutes it also asks how focused I was and how hard the work felt. When I switch tasks, it asks how the last one went. The timer keeps running while I answer and I can skip any question.
+I wanted to know when I break from work, what pulls me off track, which work gives me energy and which drains it. Tracking only works if you keep doing it and I knew I wouldn't keep up one more habit, so the app does the remembering. After a few weeks I can see the patterns and plan around them.
 
-After a few weeks I can see what tends to pull me off track and plan around it. I use Shuchu every day.
+I built it with Codex using test-driven development and I use it every day.
 
 ## What it does
 
 - **Tasks.** A fresh install starts with four placeholder tasks. Rename and recolor them in Settings or add your own.
 - **Timer and stopwatch.** Timer tasks repeat on a cycle you set. Stopwatch tasks count up without check-ins.
-- **Check-ins.** Write a short note and rate focus out of 5 and difficulty out of 10. If you skip one, the next check-in covers that time too.
+- **Check-ins.** The app asks for a short note every 30 minutes and a focus and difficulty rating every 90. You can change both times. If you skip one, the next check-in covers that time too.
 - **Prediction and outcome.** Before a task, write a target and how uncomfortable you expect it to feel. Afterward, record how it went.
 - **History.** Look back at sessions, daily hours and a heatmap for each task. You can correct past entries and the app keeps the original values.
 - **Floating timer.** Switch tasks, pause or jot down a thought without opening the dashboard.
@@ -41,7 +41,7 @@ The floating timer stays on top of whatever you're working on.
 
 ## How I built it
 
-I built Shuchu with Codex using test-driven development. I wrote the requirements, made the design calls and tested it every day. Codex wrote the code and the tests, and took screenshots of the running app to fix the UI. I used Git checkpoints so I could roll back a bad change. The first UI was rough, so I showed Codex a habit app I like and it built a new one from that.
+I wrote the requirements, made the design calls and tested it every day. Codex wrote the code and the tests, and took screenshots of the running app to fix the UI. I used Git checkpoints so I could roll back a bad change. The first UI was rough, so I showed Codex a habit app I like and it built a new one from that.
 
 Every bug I found got a fix and a test, so each one was a line drawn in the sand. There are 66 unit tests and 7 scripts that check the Windows UI. These are three of the bugs.
 
