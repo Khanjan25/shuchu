@@ -19,6 +19,10 @@ The first version had a timer, a task list and a history table. It came before t
 | <img src="docs/screenshots/first-today.png" width="400" alt="The first Today page with a plain countdown and flat panels"> | <a href="docs/screenshots/today.png"><img src="docs/screenshots/now-today.png" width="400" alt="The current Today page with the timer and a 24-hour task clock"></a> |
 | <img src="docs/screenshots/first-history.png" width="400" alt="The first History page with one table"> | <a href="docs/screenshots/history.png"><img src="docs/screenshots/now-history.png" width="400" alt="The current History page with opening times and hours worked"></a> |
 
+Each task has its own heatmap, so I can see how often I show up for it. This is a year of sample data.
+
+![Heatmaps for three tasks over one year, with the days worked, the longest day and the average time on active days](docs/screenshots/heatmaps.png)
+
 The floating timer stays on top of other windows, so I can switch tasks or write down a thought without opening the dashboard.
 
 ![The floating timer set to Job Apps in the bottom-right corner of the screen, over a job board](docs/screenshots/floating-timer.png)
@@ -86,7 +90,7 @@ Your data is saved in `%LOCALAPPDATA%\FocusTimer\focus_timer.db`. Set `FOCUS_TIM
 
 ### Try it with sample data
 
-This fills a separate folder with sample data, so you can see the app with about four months of work in it.
+This fills a separate folder with sample data, so you can see the app with a year of work in it.
 
 ```powershell
 .\.venv\Scripts\python.exe tools\seed_demo_data.py .demo-data

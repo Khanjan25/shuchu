@@ -100,6 +100,20 @@ def main() -> None:
                 dash.evaluate_js("document.querySelector('.history-rating-chart').scrollIntoView({block:'start'});"
                                  "document.querySelectorAll('.daily-scroll').forEach(e=>e.scrollLeft=e.scrollWidth)")
                 grab(dash, "history")
+                dash.evaluate_js("heatSelect.value='365d';heatSelect.onchange()")
+                time.sleep(2)
+                dash.evaluate_js("document.querySelector('.heatmap-section-head').style.scrollMarginTop='20px';"
+                                 "document.querySelector('.heatmap-section-head').scrollIntoView({block:'start'})")
+                image, scale = snapshot(dash)
+                left, right, bottom, page_width, page_height = dash.evaluate_js(
+                    "(()=>{let h=document.querySelector('#heatmaps').getBoundingClientRect(),"
+                    "c=document.querySelectorAll('.heatmap-card')[2].getBoundingClientRect();"
+                    "return [h.left,h.right,c.bottom,innerWidth,innerHeight]})()")
+                ratio = image.width / page_width
+                top = image.height - page_height * ratio  # height of the title bar
+                image = image.crop((round((left - 20) * ratio), round(top) + 2,
+                                    round((right + 20) * ratio), round(top + (bottom + 12) * ratio)))
+                save(image, scale, "heatmaps")
             except BaseException as exc:  # surface failures after the UI closes
                 import traceback
                 traceback.print_exc()

@@ -165,7 +165,7 @@ def seed(target: Path, days: int, rng: random.Random) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("folder", type=Path, help="empty folder for the demo database")
-    parser.add_argument("--days", type=int, default=120)
+    parser.add_argument("--days", type=int, default=364)
     parser.add_argument("--seed", type=int, default=7)
     args = parser.parse_args()
     print(seed(args.folder, args.days, random.Random(args.seed)))
