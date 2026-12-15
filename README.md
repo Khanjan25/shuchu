@@ -1,12 +1,10 @@
 # Shuchu
 
-Shuchu is a Windows app that shows me where my time and focus go. I built it because I wanted to know what pulls me off track, which work gives me energy and which drains it.
+Shuchu is a Windows app that shows me where my time and focus go. I built it because I wanted to know what pulls me off track, which work gives me energy and which drains it. Tasks I expected to be hard usually went better than I thought, so I stopped putting them off.
 
 ![Today dashboard with the running timer and a 24-hour task clock](docs/screenshots/today.png)
 
-*The dashboard screenshots use [generated demo data](tools/seed_demo_data.py).*
-
-- I built it with Codex and I use it every day.
+- I built it for myself with Codex and use it every time I work.
 - It has 68 unit tests and 7 UI scripts. Six of the scripts open real windows.
 - The timer takes its clock as an argument, so a test runs a 30-minute cycle instantly.
 - After a crash or a forced shutdown, the session ends at the last saved heartbeat, so hours the computer was off don't count.
@@ -27,13 +25,21 @@ The floating timer stays on top of other windows, so I can switch tasks or write
 
 ## How I work with Codex
 
-I wrote the requirements and made the design calls. Codex wrote the code and the tests.
+I write the requirements and make the design calls, and Codex writes the code and the tests.
 
-- Codex writes the tests first and then builds until they pass.
-- When I find a bug, I have Codex fix it and add a test, so each one is a line drawn in the sand.
-- I keep Git checkpoints so I can roll back a bad change.
-- Codex takes screenshots of the running app and fixes the UI from what it sees.
-- I judge the whole flow by using it. Sometimes every part passed its tests and the flow still broke, so I'd have Codex fix the flow and add tests for similar cases.
+Before Codex builds anything I have it interview me with the `grill-me` skill, and my answers become the spec. Before building task switching, for example, it asked whether you should be able to switch tasks anytime or only when you answer a check-in. I said anytime, so the floating timer got a task picker and an optional note on how the last task went.
+
+I keep the project's rules in `AGENTS.md` so every new chat starts with them, including the ones that exist because something broke, so the same mistake doesn't come back.
+
+Codex writes the tests first and builds until they pass. The tests fake the clock, so a 30-minute timer cycle runs in a second. For the UI it takes screenshots of the running app and fixes what looks off. In one screenshot the labels on a chart were cut off at a normal window size, and it fixed the layout before I ever saw it.
+
+Codex also catches bugs on its own. While testing a change, it found that the app could start with no visible window, because it opened a hidden timer window before the dashboard. It fixed the startup order and added a test for it.
+
+Every big change gets its own branch, with a Git checkpoint each time a part works, so I can always roll back. Every 8 hours a scheduled task starts a fresh Codex chat in a separate worktree, sweeps the recent commits for bugs and leaves each fix on its own branch for me to review.
+
+I also use the app myself, because tests can't tell you something is annoying. Check-ins used to close after a fixed time limit, even if I was in the middle of typing, so I changed them to close only after ten minutes without activity and to keep the draft if one gets closed. The first floating timer worked fine, but it was big and crowded with buttons, so I had it cut down to a small square with the countdown, the task picker and a few icons. One time my laptop shut down while a task was running, and the next day the app showed that task running all night. Codex fixed it and added a test, and I do the same with every bug I find, so each one is a line drawn in the sand.
+
+Another scheduled task collects new Claude Code and Codex features into short reports with sources, and when I catch myself repeating the same instructions I turn them into a skill.
 
 ## What changed along the way
 
@@ -78,7 +84,9 @@ python -m venv .venv
 
 Your data is saved in `%LOCALAPPDATA%\FocusTimer\focus_timer.db`. Set `FOCUS_TIMER_HOME` to use a different folder.
 
-### Try it with demo data
+### Try it with sample data
+
+This fills a separate folder with sample data, so you can see the app with about four months of work in it.
 
 ```powershell
 .\.venv\Scripts\python.exe tools\seed_demo_data.py .demo-data
@@ -86,7 +94,7 @@ $env:FOCUS_TIMER_HOME = (Resolve-Path .demo-data).Path
 .\.venv\Scripts\python.exe run_focus_timer.py
 ```
 
-These commands retake the full-size dashboard screenshots from the demo data.
+These commands retake the full-size dashboard screenshots from the sample data.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt

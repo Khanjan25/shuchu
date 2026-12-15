@@ -1,6 +1,6 @@
 # What changed along the way
 
-I found these three bugs by using Shuchu every day. Each one has a test now.
+I found these three bugs by using Shuchu. Each one has a test now.
 
 ## A task that ran overnight
 
