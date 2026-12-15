@@ -1,4 +1,4 @@
-"""Capture README screenshots from the real app running on synthetic data.
+"""Capture the README dashboard screenshots from the real app on synthetic data.
 
     python tools/seed_demo_data.py .demo-data
     python tools/capture_screenshots.py .demo-data docs/screenshots
@@ -23,7 +23,7 @@ def main() -> None:
     import ctypes
     from ctypes import wintypes
     import webview
-    from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
+    from PIL import Image
     user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
     user32.GetWindowDC.restype = gdi32.CreateCompatibleDC.restype = ctypes.c_void_p
     gdi32.CreateCompatibleBitmap.restype = ctypes.c_void_p
@@ -77,42 +77,6 @@ def main() -> None:
         save(image, scale, name)
         return image, scale
 
-    def render_backdrop(scale: float):
-        """Render the made-up job application page as a 1920x1080 screen."""
-        import subprocess
-        import tempfile
-        edge = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Microsoft/Edge/Application/msedge.exe"
-        page = Path(__file__).with_name("demo_background.html").resolve().as_uri()
-        with tempfile.TemporaryDirectory() as folder:
-            shot = Path(folder) / "backdrop.png"
-            subprocess.run([str(edge), "--headless", "--disable-gpu", "--hide-scrollbars",
-                            f"--user-data-dir={folder}", f"--force-device-scale-factor={scale}",
-                            "--window-size=1920,1080", f"--screenshot={shot}", page],
-                           check=True, capture_output=True, timeout=60)
-            return Image.open(shot).convert("RGB")
-
-    def floating_in_context(background, mini, scale: float) -> None:
-        """Place the floating timer just above the taskbar of a work screen.
-
-        PrintWindow ignores the window's rounded region, so the corners are
-        masked here to match apply_rounded_window's 20 px radius.
-        """
-        supersample = 4
-        radius = 20 * scale
-        mask = Image.new("L", (mini.width * supersample, mini.height * supersample), 0)
-        ImageDraw.Draw(mask).rounded_rectangle(
-            (0, 0, mask.width - 1, mask.height - 1), radius=radius * supersample, fill=255)
-        mask = mask.resize(mini.size, Image.LANCZOS)
-        scene = background.copy()
-        margin, taskbar = round(12 * scale), round(40 * scale)
-        x, y = scene.width - mini.width - margin, scene.height - taskbar - mini.height - margin
-        shadow = Image.new("L", scene.size, 0)
-        shadow.paste(mask, (x, y + round(6 * scale)))
-        shadow = shadow.filter(ImageFilter.GaussianBlur(14 * scale))
-        scene = Image.composite(Image.new("RGB", scene.size, (0, 0, 0)), scene, shadow.point(lambda v: v * 0.45))
-        scene.paste(mini, (x, y), mask)
-        save(scene, scale, "floating-timer")
-
     def start(callback, **kwargs):
         def run():
             controller = callback.__self__
@@ -136,14 +100,6 @@ def main() -> None:
                 dash.evaluate_js("document.querySelector('.history-rating-chart').scrollIntoView({block:'start'});"
                                  "document.querySelectorAll('.daily-scroll').forEach(e=>e.scrollLeft=e.scrollWidth)")
                 grab(dash, "history")
-                controller.select_task(1)  # Job Apps, to match the backdrop
-                time.sleep(1)
-                controller.dismiss_panel()
-                controller.show_mini()
-                time.sleep(1)
-                controller.dismiss_panel()
-                mini, scale = snapshot(controller.mini)
-                floating_in_context(render_backdrop(scale), mini, scale)
             except BaseException as exc:  # surface failures after the UI closes
                 import traceback
                 traceback.print_exc()

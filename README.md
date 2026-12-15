@@ -4,7 +4,7 @@ A local-first Windows focus timer that asks short questions while you work, so t
 
 ![Today dashboard with the running timer and a 24-hour task clock](docs/screenshots/today.png)
 
-*Screenshots use synthetic demo data from [`tools/seed_demo_data.py`](tools/seed_demo_data.py).*
+*Dashboard screenshots use synthetic demo data from [`tools/seed_demo_data.py`](tools/seed_demo_data.py).*
 
 ## Why I built it
 
@@ -27,9 +27,9 @@ After a few weeks the answers show patterns: which tasks I show up for, when my 
 |---|---|
 | ![Session notes, summary stats and task share](docs/screenshots/today-insights.png) | ![Daily opening time, hours worked and time by day](docs/screenshots/history.png) |
 
-The floating timer stays on top of whatever you are working on, just above the taskbar. Here it is on a 1080p screen during a job application (the form is a made-up example):
+The floating timer stays on top of whatever you are working on. Here it is over a job board:
 
-![The floating timer set to Job Apps, in the bottom-right corner above the taskbar, over a sample job application form](docs/screenshots/floating-timer.png)
+![The floating timer set to Job Apps in the bottom-right corner of the screen, over a job board](docs/screenshots/floating-timer.png)
 
 ## Engineering notes
 
@@ -74,7 +74,7 @@ $env:FOCUS_TIMER_HOME = (Resolve-Path .demo-data).Path
 .\.venv\Scripts\python.exe run_focus_timer.py
 ```
 
-The generator writes about four months of made-up sessions, notes and ratings. To regenerate the README screenshots from that data:
+The generator writes about four months of made-up sessions, notes and ratings. To regenerate the dashboard screenshots from that data:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
