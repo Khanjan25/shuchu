@@ -1,140 +1,114 @@
-# Shuchu · Observe and improve
+# Shuchu
 
-A warm, local-first Windows focus timer. Its responsive WebView2 interface stays sharp at Windows display scaling, while the timer keeps repeating without waiting for a check-in and stores exact task/pause periods in analysis-friendly SQLite.
+A local-first Windows focus timer that asks short questions while you work, so that over weeks you can see where your time and attention actually go.
 
-## Quick prediction and outcome check
+![Today dashboard with the running timer and a 24-hour task clock](docs/screenshots/today.png)
 
-Consistency matters more than completeness: the goal is a useful, optional check
-at least once a day. Keep this intent in future redesigns.
+*Screenshots use synthetic demo data from [`tools/seed_demo_data.py`](tools/seed_demo_data.py).*
 
-Starting or switching to a task starts tracking immediately in either timer or
-stopwatch mode. A small dismissible prediction asks for a short target and expected
-emotional discomfort. Save or Skip immediately; it disappears after five minutes
-from the task's start. Predictions save while that task stretch is running and
-cannot be rewritten afterward. No answers are selected for you.
+## Why I built it
 
-Switching tasks, stopping, or closing shop offers the outgoing task's wrap-up:
-actual discomfort while working overall, target finished (Yes/No), multiple feeling
-labels, and whether progress was interrupted. Selecting interruption reveals one
-short obstacle and response. Finishing and interruption are independent. An
-existing task note can be added from its disclosure, without duplicating it into
-the prediction record. Escape/Skip dismisses any prompt; tracking never waits.
-Jots retain priority. Pausing/resuming does not create another prediction, and
-shutdown/exit does not delay closing for a questionnaire.
+I wanted to understand where my time and focus were really going. Tracking only works if you keep doing it, and I kept forgetting to. So Shuchu does the remembering. On a set rhythm, and whenever I switch tasks, it asks a few quick questions: how focused I was, how hard the work felt, and what was distracting me. The timer never waits for an answer, and every prompt can be skipped.
 
-Before and after use the same discomfort scale: **1 no discomfort, 5 moderate,
-10 extreme**. Discomfort is separate from task difficulty and focus. Unanswered
-fields remain null. History shows a scrollable comparison for the selected day
-and task, and exports include `session_reflections` joined by `segment_id`.
+After a few weeks the answers show patterns: which tasks I show up for, when my focus drops, and what pulls me away. I use those to plan around distractions instead of guessing. I use Shuchu every day.
 
-## Run from source
+## What it does
 
-Use the interview environment required for this repository:
+- **Timer and stopwatch tasks.** Countdown tasks repeat automatically at each checkpoint. Stopwatch tasks count up with no prompts. Each task has its own color everywhere it appears.
+- **Gentle check-ins.** A short note, plus focus (1–5) and difficulty (1–10) on a slower cadence. Escape dismisses any prompt. Missed periods roll into the next window.
+- **Prediction vs. outcome.** When a task starts, you can predict a target and how uncomfortable it will feel. When it ends, you record what happened, so the gap becomes visible.
+- **Today view.** The live timer, a 24-hour task clock, session notes, rated focus through the day, and task share.
+- **History.** Every session with its task timeline and notes, a daily opening-time and hours chart, time by day, and per-task heatmaps. Past entries can be corrected, and every correction is kept in audit tables.
+- **Floating timer.** A small, square, always-on-top window for switching tasks without opening the dashboard.
+- **Your data stays yours.** One SQLite file on your machine. No account, network calls, or telemetry. Export to CSV and JSONL for your own analysis.
 
-```powershell
-& 'D:\ae_interview\.venv\Scripts\python.exe' .\run_focus_timer.py
-```
+| Today's notes and summary | History: opening time and hours worked |
+|---|---|
+| ![Session notes, summary stats and task share](docs/screenshots/today-insights.png) | ![Daily opening time, hours worked and time by day](docs/screenshots/history.png) |
 
-The app stores its live data in `%LOCALAPPDATA%\FocusTimer\focus_timer.db`. Set `FOCUS_TIMER_HOME` to use an alternate data folder for development or testing.
+<img src="docs/screenshots/floating-timer.png" alt="Floating mini timer" width="167" align="right">
 
-## Everyday use
+## Engineering notes
 
-1. Open the dashboard with **↗**, choose a task, and enter any cycle length in hours, minutes, and seconds (minimum one second).
-2. Use the square, resizable floating timer to switch tasks or tap dashboard/play-pause/stop. The dashboard keeps History, Settings, task management, and exports out of the way.
-3. The next cycle begins automatically at every checkpoint, even while a check-in is open.
-4. Write up to 250 words and select **Submit**, or choose **Write later**. Pressing Escape dismisses a focused prompt instantly, and missed periods roll into the next clearly labeled window.
-5. Switch tasks at any time. The old segment ends immediately and an optional wrap-up appears.
-6. Closing the mini timer hides it in the tray. Double-click the tray icon—or open the desktop shortcut again—to restore it. Closing the full dashboard quits the app and ends the active session.
+- **Python core, web UI.** Timer logic, storage and analytics are standard-library Python. The interface is HTML, CSS and JavaScript rendered in WebView2 through [pywebview](https://pywebview.flowrl.com/), which keeps it sharp at any Windows display scale.
+- **Exact, analysis-friendly data.** Task periods, pauses, checkpoints and check-ins are stored as separate rows with UTC timestamps plus the local offset at the time. Unanswered ratings stay `NULL`, never zero. The schema is documented in [ANALYSIS.md](ANALYSIS.md) with example queries.
+- **Safe upgrades.** Schema migrations run in place, and a backup is written with SQLite's backup API before any migration.
+- **Honest time.** Sleep pauses tracking. Screen lock pauses countdown tasks. After a crash, coverage ends at the last saved heartbeat instead of stretching to the next launch.
+- **Windows details.** Native hooks for sleep, wake, lock and shutdown. A tray icon and single-instance guard. Window positions are checked against the current monitor so the floating timer never opens off-screen.
 
-Focus (1–5) and difficulty (1–10) appear only when the configured active-time cadence is due (90 minutes by default), and may still be left blank. Custom tasks can be created or edited with a chosen color theme; that color follows the task through the mini timer, dashboard, timeline, and exports.
+## How I built it
 
-## History, edits, and export
+I built Shuchu test-first with an AI coding agent (OpenAI Codex). The agent wrote code and tests, debugged, and took its own screenshots of the running app to fix layout problems. I set the direction, reviewed the work, and used Git checkpoints so any change could be rolled back. The first interface was rough, so I showed the agent a habit-tracking app I liked as a reference, and the design improved from there.
 
-Today defaults to local midnight–Present. Its From/To controls are remembered as hours, not fixed dates; Present advances with the clock. All Today notes, ratings, charts, task reminders, and time totals use that same range. Notes and rating samples are included by the observation end time; active task periods are clipped to the range and pauses are excluded. Calendar timestamps in storage never move.
+One rule held throughout: every bug becomes a fix plus a test that keeps it fixed. The repository has 65 unit tests and 7 scripts that drive the real Windows UI.
 
-Effective time is the sum of active seconds covered by a focus rating, multiplied by focus/5. Unrated time is reported separately. This is a self-review estimate, not an objective productivity measurement. Overlapping edited observations never count the same active second twice.
+## Run it
 
-Heatmaps have independent 1-month (30 days), 3-month (90 days), 1-year (365 days), and all-time ranges. Attendance percentages use every calendar day in the selected range, including today. Best-focus and hardest-day metrics use mean recorded ratings, with sample counts. A check-in spanning tasks is attributed to the task with most active time in its observation window.
-
-Use the pencil on the mini timer to jot a thought of any length. A due check-in waits while a jot is open. Jots retain the timestamp and task snapshot from when the jot was opened; find them in the Jots tab. The Keep draft action retains text until this app instance exits. Distractions are optional for focus 1–4 and can be added or renamed in Settings.
-
-History includes every timer session, even sessions with no notes. Select one local-calendar day, optionally filter by task, and see the full date in every session row. Each row keeps a dedicated task timeline, a readable Notes column, and every individual focus/difficulty sample. Internal checkpoint and wrap-up records do not become extra history rows. History then shows a range-selectable task-share chart and the existing twelve-week activity grids. Paused and sleep time are excluded from task totals.
-
-The Today view puts the live timer beside a larger 24-hour task clock, followed by today's notes, summary statistics, and task-colored focus/difficulty charts. From History you can correct session bounds, task periods, check-in coverage, notes, and ratings, or add forgotten time. Every correction is retained in the audit tables.
-
-Export writes normalized UTF-8 CSV files plus `focus_timer_export.jsonl`. See [ANALYSIS.md](ANALYSIS.md) for the schema and example queries.
-
-## Tests
+Requires Windows 10 or 11 with the Microsoft Edge WebView2 runtime (included with current Windows) and Python 3. Developed and tested on Python 3.13.
 
 ```powershell
-& 'D:\ae_interview\.venv\Scripts\python.exe' -m unittest discover -v
+git clone https://github.com/Khanjan25/shuchu.git
+cd shuchu
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe run_focus_timer.py
 ```
 
-The app core is standard-library Python; `pywebview` supplies the local WebView2 interface. Tests cover timer cadence, pauses, task-time analytics, task transitions, revisions, constraints, recovery, exports, Unicode note limits, and a 500-checkpoint accelerated soak.
+Live data is stored in `%LOCALAPPDATA%\FocusTimer\focus_timer.db`. Set `FOCUS_TIMER_HOME` to use a different folder.
 
-## Privacy
+### Try it with demo data
 
-There is no account, network service, telemetry, or automatic model call. The SQLite database and exports stay on this computer unless you move them.
-# Display refinements
+```powershell
+.\.venv\Scripts\python.exe tools\seed_demo_data.py .demo-data
+$env:FOCUS_TIMER_HOME = (Resolve-Path .demo-data).Path
+.\.venv\Scripts\python.exe run_focus_timer.py
+```
 
-Today uses one rating timeline: solid circles/lines for focus (left scale 1–5),
-and dashed lines/diamonds for difficulty (right scale 1–10). Task colors remain
-the same. History adds a pooled Gaussian-weighted descriptive trend once there
-are at least 12 paired ratings across four difficulty levels; it does not imply
-causation. Heatmap dates run oldest to newest with padding at the beginning so
-today is always the bottom-right cell (rows are not fixed weekdays).
+The generator writes about four months of made-up sessions, notes and ratings. To regenerate the README screenshots from that data:
 
-The summary's Total time is rated effective time plus unrated time, not actual
-active duration. The mini stop control is retained in code but hidden by the
-`#miniStop` CSS rule. The main timer retains Stop and includes Jot.
-# Shop, stopwatch tasks, and safe check-ins
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe tools\capture_screenshots.py .demo-data docs\screenshots
+```
 
-Check-ins collapse after ten minutes of inactivity, never while an input is
-focused. Typing saves a session-scoped draft; timeout/dismissal does not discard
-it. Drafts survive popup transitions but not quitting the application.
+### Tests
 
-In Settings, add or edit a custom task and select Timer or Stopwatch. The
-Add Break stopwatch preset opens that editor prefilled. Stopwatch tasks count
-active time upward without periodic checkpoints; pauses still exclude time.
-Returning to a countdown task begins a full cycle, while task-switch wrap-ups
-remain available. Both modes retain the same task-segment storage and analytics.
+```powershell
+.\tools\run_tests.ps1
+```
 
-Open shop stores a plan, opening focus, expected difficulty, and timestamp.
-Close shop ends active tracking and stores a summary over that open-to-close interval: average observed
-difficulty and the highest focus-rated task span. These are self-report-based
-estimates, not continuous focus measurements. Shop records do not redefine
-calendar dates; opening shop does not start the timer. An unclosed shop stays open across app
-restarts until explicitly closed. Records export as `shop_days` (schema v5).
+The unit tests cover timer cadence, pauses, task analytics, prediction records, history edits and their audit trail, migrations, crash recovery, exports, Unicode note limits, and a 500-checkpoint accelerated soak. The `tests/*_smoke.py` scripts open real WebView2 windows and check layout and startup behavior; run them one at a time with `python -m tests.ui_smoke` and similar.
 
-History's Time by day chart uses inclusive calendar dates. Total is actual
-tracked active time; rated effective time weights only rated coverage by focus/5.
-Missing days remain empty, and no interpolated curve invents time.
+The PowerShell scripts in `tools/` use `$env:SHUCHU_PYTHON` if it is set, then `.venv`, then `python` on your PATH.
 
-Sleep pauses all tracking. Screen lock and session disconnect pause countdown
-tasks, but stopwatch tasks keep counting. Any paused task requires manual Resume
-after wake/unlock. Crash recovery ends coverage at the latest confirmed heartbeat
-(saved about every five seconds), or a recorded pause/task boundary; it never
-extends coverage to the next launch. Session rows retain wall-clock endpoints
-but label active duration explicitly. Timestamp editors preserve milliseconds.
+### Build a Windows app
 
-Opening Shuchu now shows the maximized Today dashboard; the mini timer remains
-available from its icon button. The task named Break (case-insensitive) has a
-separate Today total and is excluded from encouragement and heatmaps, not from
-stored records or the actual-time task-share chart. Other stopwatch tasks still
-count as work. Today focus points represent the midpoint of the rated period
-(clipped to the visible range when necessary), with the original period and note
-on hover. Colors identify the predominant task during that observation.
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\tools\build_windows.ps1
+.\tools\install_windows.ps1
+```
 
-History's opening/work chart compares the first recorded shop opening on each
-local calendar day with active work excluding Break. Blue is work duration on
-the left axis; amber diamonds are opening times on the right. Task-colored bars
-show the work breakdown. The dotted average includes zero-work calendar days
-in the selected range; absent opening records are never invented. Shop history
-is scrollable below heatmaps. No existing timestamps are changed by these views.
+This builds `dist\Focus Timer\Focus Timer.exe` with PyInstaller, copies it to `%LOCALAPPDATA%\Programs\FocusTimer`, and adds a desktop shortcut.
 
-The floating timer's saved position is checked against the current monitor work
-area when shown and whenever a popup collapses. Old off-screen positions from
-another monitor or display scale are brought fully on-screen and saved again.
-Switching views shows the destination before hiding the other window; a failed
-compact restoration returns to the dashboard. Hidden/minimized window positions
-are never saved as the user's preferred geometry.
+## Project layout
+
+```
+focus_timer/
+  app.py         window controller and the JavaScript API
+  timer.py       countdown and stopwatch engine
+  database.py    SQLite schema, migrations, history edits
+  insights.py    daily totals, shop summaries, rating samples
+  prediction.py  prediction and outcome records
+  exporter.py    CSV and JSONL export
+  windows.py     Win32 hooks: power, lock, tray, window geometry
+  ui/            dashboard and floating-timer HTML, CSS, JavaScript
+tests/           unit tests and WebView2 UI smoke scripts
+tools/           build, install, test, demo-data and screenshot scripts
+docs/            screenshots and detailed behavior notes
+```
+
+## More detail
+
+- [docs/BEHAVIOR.md](docs/BEHAVIOR.md): exact rules for check-ins, predictions, the shop day, history ranges and window recovery.
+- [ANALYSIS.md](ANALYSIS.md): database tables and example SQL.
