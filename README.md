@@ -1,6 +1,6 @@
 # Shuchu
 
-A local-first Windows focus timer that asks short questions while you work, so that over weeks you can see where your time and attention actually go.
+Shuchu is a Windows app I built to understand where my time and focus go. It asks short questions while I work and keeps the answers on my computer.
 
 ![Today dashboard with the running timer and a 24-hour task clock](docs/screenshots/today.png)
 
@@ -8,53 +8,52 @@ A local-first Windows focus timer that asks short questions while you work, so t
 
 ## Why I built it
 
-Shuchu is less a timer than a way to see my own work clearly. I wanted to know when I break from work, what pulls me off track, which work gives me energy and which drains it, and where time goes without my noticing. Tracking only works if you keep doing it, and I kept forgetting to. So Shuchu does the remembering. On a set rhythm, and whenever I switch tasks, it asks a few quick questions: how focused I was, how hard the work felt, and what was distracting me. The timer never waits for an answer, and every prompt can be skipped.
+I wanted to know when I break from work, what pulls me off track, which work gives me energy and which drains it. Tracking only works if you keep doing it and I knew I wouldn't keep up one more habit. So the app does the remembering. It checks in on a timer and when I switch tasks, and asks how focused I was, how hard the work felt and what distracted me. The timer keeps running while I answer and I can skip any question.
 
-After a few weeks the answers show patterns: which tasks I show up for, when my focus drops, and what pulls me away. I use those to plan around distractions instead of guessing. I use Shuchu every day.
+After a few weeks I can see what tends to pull me off track and plan around it. I use Shuchu every day.
 
 ## What it does
 
-- **Your own tasks.** A fresh install starts with four placeholders to rename and recolor in Settings. Add more as you need them.
-- **Timer and stopwatch tasks.** Countdown tasks repeat automatically at each checkpoint. Stopwatch tasks count up with no prompts.
-- **Gentle check-ins.** A short note, plus focus (1–5) and difficulty (1–10) on a slower cadence. Escape dismisses any prompt. Missed periods roll into the next window.
-- **Prediction vs. outcome.** When a task starts, you can predict a target and how uncomfortable it will feel. When it ends, you record what happened.
-- **Today view.** The day so far: time per task, notes and focus.
-- **History.** Sessions, daily hours and per-task heatmaps. Past entries can be corrected, and every correction is kept in audit tables.
-- **Floating timer.** Switch tasks, pause or jot a thought without opening the dashboard.
-- **Your data stays yours.** One SQLite file on your machine. No account, network calls, or telemetry. Export to CSV and JSONL for your own analysis.
+- **Tasks.** A fresh install starts with four placeholder tasks. Rename and recolor them in Settings or add your own.
+- **Timer and stopwatch.** Timer tasks repeat on a cycle you set. Stopwatch tasks count up without check-ins.
+- **Check-ins.** Write a short note and rate focus out of 5 and difficulty out of 10. If you skip one, the next check-in covers that time too.
+- **Prediction and outcome.** Before a task, write a target and how uncomfortable you expect it to feel. Afterward, record how it went.
+- **History.** Look back at sessions, daily hours and a heatmap for each task. You can correct past entries and the app keeps the original values.
+- **Floating timer.** Switch tasks, pause or jot down a thought without opening the dashboard.
+- **Local data.** Everything is in one SQLite file. There's no account or telemetry, and you can export to CSV and JSONL.
 
 | Today | History |
 |---|---|
 | ![Session notes, summary stats and task share](docs/screenshots/today-insights.png) | ![Daily opening time, hours worked and time by day](docs/screenshots/history.png) |
 
-The floating timer stays on top of whatever you are working on.
+The floating timer stays on top of whatever you're working on.
 
 ![The floating timer set to Job Apps in the bottom-right corner of the screen, over a job board](docs/screenshots/floating-timer.png)
 
 ## Engineering notes
 
-- **Python core, web UI.** Timer logic, storage and analytics are standard-library Python. The interface is HTML, CSS and JavaScript rendered in WebView2 through [pywebview](https://pywebview.flowrl.com/), which keeps it sharp at any Windows display scale.
-- **Exact, analysis-friendly data.** Task periods, pauses, checkpoints and check-ins are stored as separate rows with UTC timestamps plus the local offset at the time. Unanswered ratings stay `NULL`, never zero. The schema is documented in [ANALYSIS.md](ANALYSIS.md) with example queries.
-- **Safe upgrades.** Schema migrations run in place, and a backup is written with SQLite's backup API before any migration.
-- **Testable timing.** Timer logic is separate from the interface and takes an injectable clock, so tests run a 30-minute cycle instantly. The live app measures elapsed time with a monotonic clock.
-- **Honest time.** Sleep pauses tracking. Screen lock pauses countdown tasks. After a crash, coverage ends at the last saved heartbeat instead of stretching to the next launch.
-- **Windows details.** Native hooks for sleep, wake, lock and shutdown. A tray icon and single-instance guard. Window positions are checked against the current monitor so the floating timer never opens off-screen.
+- **Stack.** The timer, storage and analytics are in Python. The interface is HTML, CSS and JavaScript in WebView2, through [pywebview](https://pywebview.flowrl.com/).
+- **Data.** Task periods, pauses and check-ins are separate rows with UTC timestamps. A rating you skip is stored as `NULL` and never as zero. [ANALYSIS.md](ANALYSIS.md) has the schema and example queries.
+- **Migrations.** The app backs up the database before it changes the schema.
+- **Timing.** The timer is separate from the interface and takes its clock as an argument, so a test can run a 30-minute cycle instantly.
+- **Sleep, lock and crashes.** Sleep pauses all tracking and locking the screen pauses timer tasks. After a crash, the session ends at the last saved heartbeat.
+- **Windows.** The app listens for sleep, lock and shutdown, runs from the tray and moves the floating timer back on screen if a monitor is gone.
 
 ## How I built it
 
-I built Shuchu test-first with Codex. Codex wrote code and tests, debugged, and took its own screenshots of the running app to fix layout problems. I wrote the requirements, made the design calls, tested it daily, and used Git checkpoints so any change could be rolled back. The first interface was rough, so I showed Codex a habit-tracking app I liked as a reference, and the design improved from there.
+I built Shuchu with Codex using test-driven development. I wrote the requirements, made the design calls and tested it every day. Codex wrote the code and the tests, and took screenshots of the running app to fix the UI. I used Git checkpoints so I could roll back a bad change. The first UI was rough, so I showed Codex a habit app I like and it built a new one from that.
 
-One rule held throughout: every bug becomes a fix plus a test, a line in the sand. The repository has 66 unit tests and 7 scripts that drive the real Windows UI. A few bugs I found by using it every day:
+Every bug I found got a fix and a test, so each one was a line drawn in the sand. There are 66 unit tests and 7 scripts that check the Windows UI. These are three of the bugs.
 
-- **A task that ran overnight.** After a forced shutdown, History showed a task running into the next day, because recovery treated the next launch as the task's end. I caught it by comparing the timestamps with when I actually stopped. Recovery now ends at the last saved heartbeat.
-- **Two definitions of "today."** Some Today metrics included yesterday's activity while other views used calendar days. Now one shared time range drives every Today number, chart and note.
-- **A deadlock on close.** Closing the dashboard while the timer controller was busy locked the UI thread against the controller. The shutdown order was changed and a regression test drives the real close event.
+- **A task that ran overnight.** After a forced shutdown, History showed a task running into the next day. The app had used the next launch as the end of the task. I found it by comparing the timestamps with when I'd stopped working. Now the task ends at the last saved heartbeat.
+- **Yesterday's work in Today.** Some Today numbers included the day before while other views used calendar days. Now every number, chart and note in Today uses the same time range.
+- **A freeze on close.** Closing the dashboard while the timer was busy caused a deadlock between the UI thread and the timer controller. I had Codex change the shutdown order and add a test that closes a real window.
 
-The biggest lesson: tests and screenshots check parts, but the experience is the whole flow, and every part can pass while the flow breaks. When that happened, I had Codex fix the flow and add tests for similar cases.
+Tests and screenshots check one part at a time. Sometimes every part worked and the flow still broke when I used the app, so I'd have Codex fix the flow and add tests for similar cases.
 
 ## Run it
 
-Requires Windows 10 or 11 with the Microsoft Edge WebView2 runtime (included with current Windows) and Python 3. Developed and tested on Python 3.13.
+You need Windows 10 or 11, the Microsoft Edge WebView2 runtime and Python. I tested it on Python 3.13.
 
 ```powershell
 git clone https://github.com/Khanjan25/shuchu.git
@@ -64,7 +63,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe run_focus_timer.py
 ```
 
-Live data is stored in `%LOCALAPPDATA%\FocusTimer\focus_timer.db`. Set `FOCUS_TIMER_HOME` to use a different folder.
+Your data is saved in `%LOCALAPPDATA%\FocusTimer\focus_timer.db`. Set `FOCUS_TIMER_HOME` to use a different folder.
 
 ### Try it with demo data
 
@@ -74,7 +73,7 @@ $env:FOCUS_TIMER_HOME = (Resolve-Path .demo-data).Path
 .\.venv\Scripts\python.exe run_focus_timer.py
 ```
 
-To regenerate the dashboard screenshots from that data:
+These commands retake the dashboard screenshots from the demo data.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
@@ -87,9 +86,9 @@ To regenerate the dashboard screenshots from that data:
 .\tools\run_tests.ps1
 ```
 
-The unit tests cover timer cadence, pauses, task analytics, prediction records, history edits and their audit trail, migrations, crash recovery, exports, Unicode note limits, and a 500-checkpoint accelerated soak. The `tests/*_smoke.py` scripts open real WebView2 windows and check layout and startup behavior; run them one at a time with `python -m tests.ui_smoke` and similar.
+This runs the unit tests. The `tests/*_smoke.py` scripts open real windows, so run them one at a time, for example with `python -m tests.ui_smoke`.
 
-The PowerShell scripts in `tools/` use `$env:SHUCHU_PYTHON` if it is set, then `.venv`, then `python` on your PATH.
+The scripts in `tools/` use `$env:SHUCHU_PYTHON` if you set it, then `.venv`, then the `python` on your PATH.
 
 ### Build a Windows app
 
@@ -99,7 +98,7 @@ The PowerShell scripts in `tools/` use `$env:SHUCHU_PYTHON` if it is set, then `
 .\tools\install_windows.ps1
 ```
 
-This builds `dist\Focus Timer\Focus Timer.exe` with PyInstaller, copies it to `%LOCALAPPDATA%\Programs\FocusTimer`, and adds a desktop shortcut.
+This builds the app with PyInstaller, installs it in `%LOCALAPPDATA%\Programs\FocusTimer` and adds a desktop shortcut.
 
 ## Project layout
 
@@ -120,8 +119,8 @@ docs/            screenshots and detailed behavior notes
 
 ## More detail
 
-- [docs/BEHAVIOR.md](docs/BEHAVIOR.md): exact rules for check-ins, predictions, the shop day, history ranges and window recovery.
-- [ANALYSIS.md](ANALYSIS.md): database tables and example SQL.
+- [docs/BEHAVIOR.md](docs/BEHAVIOR.md) has the exact rules for check-ins, predictions, history and the floating timer.
+- [ANALYSIS.md](ANALYSIS.md) has the database tables and example SQL.
 
 ## License
 
