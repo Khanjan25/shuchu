@@ -10,7 +10,7 @@ When Shuchu opened again it found a session with no end time, and it used the ti
 
 Now the app saves a heartbeat about every five seconds while it's tracking. After a crash or a forced shutdown, the session ends at the last heartbeat. If the task was paused, it ends at the pause.
 
-The test is `test_crash_recovery_uses_confirmed_time_not_next_launch` in [tests/test_insights.py](../tests/test_insights.py).
+The tests are `test_crash_recovery_ends_at_last_heartbeat` and `test_crash_recovery_while_paused_ends_at_pause` in [tests/test_insights.py](../tests/test_insights.py).
 
 ## Yesterday's work in Today
 

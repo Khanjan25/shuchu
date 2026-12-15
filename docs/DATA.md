@@ -20,7 +20,7 @@ The database is `%LOCALAPPDATA%\FocusTimer\focus_timer.db`. Timestamps are ISO-8
 | `distractions` | Editable distraction categories; referenced by nullable `check_ins.distraction_id` |
 | `jots` | Unlimited separate thoughts with capture UTC time and task name/color snapshot |
 
-Schema v4 retains all existing timestamps. `settings.today_range` stores start hour and end hour or `present`. These are display filters only. Jots never reset a periodic check-in window. A pre-migration SQLite backup includes the WAL contents using SQLite's backup API.
+`settings.today_range` stores start hour and end hour or `present`. These are display filters only. Jots never reset a periodic check-in window. A pre-migration SQLite backup includes the WAL contents using SQLite's backup API.
 
 Ratings are nullable. An absent rating means “not recorded,” never zero. Task wrap-ups may overlap periodic check-in windows by design because they answer different questions.
 
@@ -91,7 +91,8 @@ ORDER BY utc_hour;
 ```
 
 For local-calendar grouping with daylight-saving accuracy, parse UTC timestamps in Python and convert them with the intended local timezone before grouping.
-# Schema v5 additions
+
+## Stopwatch tasks and shop days
 
 `tasks.timing_mode` is `timer` or `stopwatch`; task segments remain unchanged.
 `shop_days` stores `opened_at`, `closed_at`, `plan`, `opening_focus`,
@@ -101,7 +102,7 @@ inferred from rated check-in coverage; actual difficulty is an arithmetic mean
 of non-null check-in difficulty ratings within the shop interval. Later history
 edits do not rewrite a previously saved closure snapshot.
 
-## Schema v6: prediction versus outcome
+## Prediction and outcome
 
 `session_reflections` has at most one record per `task_segments.id`, linked by
 `segment_id`. A task stretch begins on Start or a task switch and ends on Stop,

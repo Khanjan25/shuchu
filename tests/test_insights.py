@@ -100,12 +100,33 @@ class InsightsTests(unittest.TestCase):
         c.pause_resume();self.assertFalse(c.timer.paused)
         api.close_shop();self.assertFalse(c.timer.running)
 
-    def test_crash_recovery_uses_confirmed_time_not_next_launch(self):
-        sid=self.db.start_session(1800,5400,1)
-        start=self.db.conn.execute('SELECT started_at FROM tracking_sessions WHERE id=?',(sid,)).fetchone()[0]
-        self.db.set_setting('tracking_heartbeat',{'session_id':sid,'at':start})
+    def test_crash_recovery_ends_at_last_heartbeat(self):
+        sid=self.open_session_started_hours_ago(10)
+        heartbeat=utc_iso(self.opened+timedelta(hours=2))
+        self.db.set_setting('tracking_heartbeat',{'session_id':sid,'at':heartbeat})
         self.db.recover_open_session()
-        self.assertEqual(self.db.conn.execute('SELECT ended_at FROM tracking_sessions WHERE id=?',(sid,)).fetchone()[0],start)
+        self.assertEqual(self.ended('tracking_sessions','id',sid),heartbeat)
+        self.assertEqual(self.ended('task_segments','session_id',sid),heartbeat)
+
+    def test_crash_recovery_while_paused_ends_at_pause(self):
+        sid=self.open_session_started_hours_ago(10)
+        paused=utc_iso(self.opened+timedelta(hours=1))
+        self.db.conn.execute("INSERT INTO pause_events(session_id,started_at,pause_type) VALUES (?,?,'manual')",(sid,paused))
+        self.db.set_setting('tracking_heartbeat',{'session_id':sid,'at':utc_iso(self.opened+timedelta(hours=2))})
+        self.db.recover_open_session()
+        self.assertEqual(self.ended('tracking_sessions','id',sid),paused)
+        self.assertEqual(self.ended('task_segments','session_id',sid),paused)
+
+    def open_session_started_hours_ago(self,hours):
+        sid=self.db.start_session(1800,5400,1)
+        self.opened=self.now-timedelta(hours=hours)
+        self.db.conn.execute('UPDATE tracking_sessions SET started_at=? WHERE id=?',(utc_iso(self.opened),sid))
+        self.db.conn.execute('UPDATE task_segments SET started_at=? WHERE session_id=?',(utc_iso(self.opened),sid))
+        self.db.conn.commit()
+        return sid
+
+    def ended(self,table,column,sid):
+        return self.db.conn.execute(f'SELECT ended_at FROM {table} WHERE {column}=?',(sid,)).fetchone()[0]
 
     def test_minute_editor_preserves_unchanged_task_boundary(self):
         sid=self.db.add_manual_session(self.stamp(-5),self.stamp(-1),1)

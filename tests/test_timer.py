@@ -57,6 +57,15 @@ class ActiveTimerTests(unittest.TestCase):
         self.assertEqual([d.rating_due for d in due], [False, False, True])
         self.assertEqual(self.timer.remaining, 25)
 
+    def test_default_thirty_minute_cycle_asks_for_ratings_at_ninety(self):
+        self.timer.start(1800, 5400)
+        self.clock.advance(1799)
+        self.assertEqual(self.timer.tick(), [])
+        self.clock.advance(1)
+        self.assertEqual([d.rating_due for d in self.timer.tick()], [False])
+        self.clock.advance(3600)
+        self.assertEqual([d.rating_due for d in self.timer.tick()], [False, True])
+
     def test_pause_excludes_elapsed_wall_time(self):
         self.timer.start(30, 90)
         self.clock.advance(10)

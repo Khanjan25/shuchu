@@ -7,19 +7,19 @@ Shuchu is a Windows app that shows me where my time and focus go. I built it bec
 *The dashboard screenshots use [generated demo data](tools/seed_demo_data.py).*
 
 - I built it with Codex and I use it every day.
-- It has 66 unit tests and 7 scripts that open the real app and check its windows.
+- It has 68 unit tests and 7 UI scripts. Six of the scripts open real windows.
 - The timer takes its clock as an argument, so a test runs a 30-minute cycle instantly.
 - After a crash or a forced shutdown, the session ends at the last moment the app was running.
-- Everything stays in one SQLite file on your computer. There's no account or telemetry.
+- Everything stays on your computer in a SQLite file. There's no account or telemetry.
 
 ## Where it started and where it is now
 
 The first version had a timer, a task list and a history table. The design was rough. I showed Codex a habit app I like and kept reworking the design until I looked forward to opening it every day.
 
-| | First version | Now |
-|---|---|---|
-| Today | ![The first Today page with a plain countdown and flat panels](docs/screenshots/first-today.png) | ![The current Today page with the timer and a 24-hour task clock](docs/screenshots/today.png) |
-| History | ![The first History page with one table](docs/screenshots/first-history.png) | ![The current History page with opening times and hours worked](docs/screenshots/history.png) |
+| First version | Now |
+|---|---|
+| <img src="docs/screenshots/first-today.png" width="400" alt="The first Today page with a plain countdown and flat panels"> | <img src="docs/screenshots/now-today.png" width="400" alt="The current Today page with the timer and a 24-hour task clock"> |
+| <img src="docs/screenshots/first-history.png" width="400" alt="The first History page with one table"> | <img src="docs/screenshots/now-history.png" width="400" alt="The current History page with opening times and hours worked"> |
 
 The floating timer stays on top of other windows, so I can switch tasks or write down a thought without opening the dashboard.
 
@@ -29,8 +29,8 @@ The floating timer stays on top of other windows, so I can switch tasks or write
 
 I wrote the requirements and made the design calls. Codex wrote the code and the tests.
 
-- For each feature, Codex writes the tests first and then builds until they pass.
-- Every bug I find gets a fix and a test, so each one is a line drawn in the sand.
+- Codex writes the tests first and then builds until they pass.
+- When I find a bug, I have Codex fix it and add a test, so each one is a line drawn in the sand.
 - I keep Git checkpoints so I can roll back a bad change.
 - Codex takes screenshots of the running app and fixes the UI from what it sees.
 - I judge the whole flow by using it. Sometimes every part passed its tests and the flow still broke, so I'd have Codex fix the flow and add tests for similar cases.
@@ -48,6 +48,7 @@ These are three bugs I found by using the app. [docs/ITERATIONS.md](docs/ITERATI
 - **Tasks.** A fresh install starts with four placeholder tasks. Rename and recolor them in Settings or add your own.
 - **Timer and stopwatch.** Timer tasks repeat on a cycle you set. Stopwatch tasks count up without check-ins.
 - **Check-ins.** The app asks for a short note every 30 minutes and a focus and difficulty rating every 90. You can change both times. If you skip one, the next check-in covers that time too.
+- **Opening and closing shop.** Write a plan when you start the day. When you close shop, the app stops tracking and saves a summary.
 - **Prediction and outcome.** Before a task, write a target and how uncomfortable you expect it to feel. Afterward, record how it went.
 - **History.** Look back at sessions, daily hours and a heatmap for each task. You can correct past entries and the app keeps the original values.
 - **Export.** You can export everything to CSV and JSONL.
@@ -59,7 +60,7 @@ These are three bugs I found by using the app. [docs/ITERATIONS.md](docs/ITERATI
 - **Stack.** The timer, storage and analytics are in Python. The interface is HTML, CSS and JavaScript in WebView2, through [pywebview](https://pywebview.flowrl.com/).
 - **Data.** Task periods, pauses and check-ins are separate rows with UTC timestamps. A rating you skip is stored as `NULL` and never as zero. [docs/DATA.md](docs/DATA.md) has the schema and example queries.
 - **Migrations.** The app backs up the database before it changes the schema.
-- **Timing.** The timer is separate from the interface and uses a monotonic clock, so changing the system time doesn't affect it.
+- **Timing.** The timer is separate from the interface and uses a monotonic clock, so changing the system time doesn't affect the countdown.
 - **Sleep, lock and crashes.** Sleep pauses all tracking and locking the screen pauses timer tasks. After a crash, the session ends at the last saved heartbeat.
 - **Windows.** The app listens for sleep, lock and shutdown, runs from the tray and moves the floating timer back on screen if a monitor is gone.
 
@@ -95,22 +96,24 @@ These commands retake the dashboard screenshots from the demo data.
 ### Tests
 
 ```powershell
-.\tools\run_tests.ps1
+.\.venv\Scripts\python.exe -m unittest discover
 ```
 
-This runs the unit tests. The `tests/*_smoke.py` scripts open real windows, so run them one at a time, for example with `python -m tests.ui_smoke`.
+This runs the unit tests. Most of the `tests/*_smoke.py` scripts open real windows, so run them one at a time.
 
-The scripts in `tools/` use `$env:SHUCHU_PYTHON` if you set it, then `.venv`, then the `python` on your PATH.
+```powershell
+.\.venv\Scripts\python.exe -m tests.shuchu_ui_smoke
+```
 
 ### Build a Windows app
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
-.\tools\build_windows.ps1
-.\tools\install_windows.ps1
+powershell -ExecutionPolicy Bypass -File tools\build_windows.ps1
+powershell -ExecutionPolicy Bypass -File tools\install_windows.ps1
 ```
 
-This builds the app with PyInstaller, installs it in `%LOCALAPPDATA%\Programs\FocusTimer` and adds a desktop shortcut.
+This builds the app with PyInstaller, installs it in `%LOCALAPPDATA%\Programs\FocusTimer` and adds a desktop shortcut. The installed app opens when you sign in to Windows and you can turn that off in Settings. The folders and the program still use the app's first name, Focus Timer.
 
 ## Project layout
 
