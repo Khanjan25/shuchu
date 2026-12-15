@@ -4,7 +4,7 @@ I found these three bugs by using Shuchu every day. Each one has a test now.
 
 ## A task that ran overnight
 
-One night Windows forced a shutdown while a task was running. The next day History showed that task running through the night. I compared its timestamps with when I'd stopped working and they didn't match.
+One time Windows forced a shutdown while a task was running. The next day History showed that task running through the night. I compared its timestamps with when I'd stopped working and they didn't match.
 
 When Shuchu opened again it found a session with no end time, and it used the time of that launch as the end. So every hour the computer was off counted as work.
 
