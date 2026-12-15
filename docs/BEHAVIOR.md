@@ -6,7 +6,7 @@ These are the exact rules the app follows. The [README](../README.md) has the ov
 
 - A timer task runs in cycles of 30 minutes by default. You can set any length from one second up. The next cycle starts by itself, even while a check-in is open.
 - A stopwatch task counts up and has no check-ins.
-- Switching tasks ends the old task right away and starts the new one. Going back to a timer task starts a full cycle.
+- Switching tasks ends the old task right away and starts the new one. Switching between two timer tasks keeps the countdown going. Going from a stopwatch task to a timer task starts a full cycle.
 - Paused time never counts toward a task.
 
 ## Check-ins
@@ -44,7 +44,7 @@ These are the exact rules the app follows. The [README](../README.md) has the ov
 ## History
 
 - Each session is one row with its tasks, notes and ratings.
-- You can correct times, notes and ratings or add time you forgot to track. The app keeps the original values.
+- You can correct times, notes and ratings or add time you forgot to track. The app keeps the original times, ratings and check-in notes. Editing the note from a task switch replaces the old one.
 - Heatmaps cover 30 days, 90 days, a year or all time. Today is always the bottom-right cell.
 - Averages per day include days with no work. Days with no data stay empty in the charts.
 - If a check-in covers more than one task, it counts toward the task with the most active time.

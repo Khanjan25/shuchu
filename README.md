@@ -9,17 +9,17 @@ Shuchu is a Windows app that shows me where my time and focus go. I built it bec
 - I built it with Codex and I use it every day.
 - It has 68 unit tests and 7 UI scripts. Six of the scripts open real windows.
 - The timer takes its clock as an argument, so a test runs a 30-minute cycle instantly.
-- After a crash or a forced shutdown, the session ends at the last moment the app was running.
+- After a crash or a forced shutdown, the session ends at the last saved heartbeat, so hours the computer was off don't count.
 - Everything stays on your computer in a SQLite file. There's no account or telemetry.
 
 ## Where it started and where it is now
 
-The first version had a timer, a task list and a history table. The design was rough. I showed Codex a habit app I like and kept reworking the design until I looked forward to opening it every day.
+The first version had a timer, a task list and a history table. It came before the first commit here. The design was rough. I showed Codex a habit app I like and kept reworking the design until I looked forward to opening it every day.
 
 | First version | Now |
 |---|---|
-| <img src="docs/screenshots/first-today.png" width="400" alt="The first Today page with a plain countdown and flat panels"> | <img src="docs/screenshots/now-today.png" width="400" alt="The current Today page with the timer and a 24-hour task clock"> |
-| <img src="docs/screenshots/first-history.png" width="400" alt="The first History page with one table"> | <img src="docs/screenshots/now-history.png" width="400" alt="The current History page with opening times and hours worked"> |
+| <img src="docs/screenshots/first-today.png" width="400" alt="The first Today page with a plain countdown and flat panels"> | <a href="docs/screenshots/today.png"><img src="docs/screenshots/now-today.png" width="400" alt="The current Today page with the timer and a 24-hour task clock"></a> |
+| <img src="docs/screenshots/first-history.png" width="400" alt="The first History page with one table"> | <a href="docs/screenshots/history.png"><img src="docs/screenshots/now-history.png" width="400" alt="The current History page with opening times and hours worked"></a> |
 
 The floating timer stays on top of other windows, so I can switch tasks or write down a thought without opening the dashboard.
 
@@ -50,7 +50,7 @@ These are three bugs I found by using the app. [docs/ITERATIONS.md](docs/ITERATI
 - **Check-ins.** The app asks for a short note every 30 minutes and a focus and difficulty rating every 90. You can change both times. If you skip one, the next check-in covers that time too.
 - **Opening and closing shop.** Write a plan when you start the day. When you close shop, the app stops tracking and saves a summary.
 - **Prediction and outcome.** Before a task, write a target and how uncomfortable you expect it to feel. Afterward, record how it went.
-- **History.** Look back at sessions, daily hours and a heatmap for each task. You can correct past entries and the app keeps the original values.
+- **History.** Look back at sessions, daily hours and a heatmap for each task. You can correct past entries and the app keeps the original times and ratings.
 - **Export.** You can export everything to CSV and JSONL.
 
 ![Session notes, summary stats and task share](docs/screenshots/today-insights.png)
@@ -86,7 +86,7 @@ $env:FOCUS_TIMER_HOME = (Resolve-Path .demo-data).Path
 .\.venv\Scripts\python.exe run_focus_timer.py
 ```
 
-These commands retake the dashboard screenshots from the demo data.
+These commands retake the full-size dashboard screenshots from the demo data.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt

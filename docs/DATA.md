@@ -38,6 +38,8 @@ connection.row_factory = sqlite3.Row
 
 ## Daily task totals
 
+This counts whole task periods by the UTC day they started, including pauses. Subtract `pause_events` to match the app.
+
 ```sql
 SELECT
   substr(s.started_at, 1, 10) AS utc_day,
