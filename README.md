@@ -1,16 +1,47 @@
 # Shuchu
 
-Shuchu is a Windows app I built to understand where my time and focus go. It asks short questions while I work and keeps the answers on my computer.
+Shuchu is a Windows app that shows me where my time and focus go. I built it because I wanted to know what pulls me off track, which work gives me energy and which drains it.
 
 ![Today dashboard with the running timer and a 24-hour task clock](docs/screenshots/today.png)
 
-*Dashboard screenshots use [generated demo data](tools/seed_demo_data.py).*
+*The dashboard screenshots use [generated demo data](tools/seed_demo_data.py).*
 
-## Why I built it
+- I built it with Codex and I use it every day.
+- It has 66 unit tests and 7 scripts that open the real app and check its windows.
+- The timer takes its clock as an argument, so a test runs a 30-minute cycle instantly.
+- After a crash or a forced shutdown, the session ends at the last moment the app was running.
+- Everything stays in one SQLite file on your computer. There's no account or telemetry.
 
-I wanted to know when I break from work, what pulls me off track, which work gives me energy and which drains it. Tracking only works if you keep doing it and I knew I wouldn't keep up one more habit, so the app does the remembering. After a few weeks I can see the patterns and plan around them.
+## Where it started and where it is now
 
-I built it with Codex using test-driven development and I use it every day.
+The first version had a timer, a task list and a history table. The design was rough. I showed Codex a habit app I like and kept reworking the design until I looked forward to opening it every day.
+
+| | First version | Now |
+|---|---|---|
+| Today | ![The first Today page with a plain countdown and flat panels](docs/screenshots/first-today.png) | ![The current Today page with the timer and a 24-hour task clock](docs/screenshots/today.png) |
+| History | ![The first History page with one table](docs/screenshots/first-history.png) | ![The current History page with opening times and hours worked](docs/screenshots/history.png) |
+
+The floating timer stays on top of other windows, so I can switch tasks or write down a thought without opening the dashboard.
+
+![The floating timer set to Job Apps in the bottom-right corner of the screen, over a job board](docs/screenshots/floating-timer.png)
+
+## How I work with Codex
+
+I wrote the requirements and made the design calls. Codex wrote the code and the tests.
+
+- For each feature, Codex writes the tests first and then builds until they pass.
+- Every bug I find gets a fix and a test, so each one is a line drawn in the sand.
+- I keep Git checkpoints so I can roll back a bad change.
+- Codex takes screenshots of the running app and fixes the UI from what it sees.
+- I judge the whole flow by using it. Sometimes every part passed its tests and the flow still broke, so I'd have Codex fix the flow and add tests for similar cases.
+
+## What changed along the way
+
+These are three bugs I found by using the app. [docs/ITERATIONS.md](docs/ITERATIONS.md) has the cause, the fix and the test for each one.
+
+- **A task that ran overnight.** After a forced shutdown, the app counted the hours my computer was off as work.
+- **Yesterday's work in Today.** Some numbers in Today included the day before, so now they all follow one time range.
+- **A freeze on close.** The UI thread and the timer were waiting on each other, so I had Codex change the shutdown order.
 
 ## What it does
 
@@ -19,37 +50,18 @@ I built it with Codex using test-driven development and I use it every day.
 - **Check-ins.** The app asks for a short note every 30 minutes and a focus and difficulty rating every 90. You can change both times. If you skip one, the next check-in covers that time too.
 - **Prediction and outcome.** Before a task, write a target and how uncomfortable you expect it to feel. Afterward, record how it went.
 - **History.** Look back at sessions, daily hours and a heatmap for each task. You can correct past entries and the app keeps the original values.
-- **Floating timer.** Switch tasks, pause or jot down a thought without opening the dashboard.
-- **Local data.** Everything is in one SQLite file. There's no account or telemetry, and you can export to CSV and JSONL.
+- **Export.** You can export everything to CSV and JSONL.
 
-| Today | History |
-|---|---|
-| ![Session notes, summary stats and task share](docs/screenshots/today-insights.png) | ![Daily opening time, hours worked and time by day](docs/screenshots/history.png) |
-
-The floating timer stays on top of whatever you're working on.
-
-![The floating timer set to Job Apps in the bottom-right corner of the screen, over a job board](docs/screenshots/floating-timer.png)
+![Session notes, summary stats and task share](docs/screenshots/today-insights.png)
 
 ## Engineering notes
 
 - **Stack.** The timer, storage and analytics are in Python. The interface is HTML, CSS and JavaScript in WebView2, through [pywebview](https://pywebview.flowrl.com/).
-- **Data.** Task periods, pauses and check-ins are separate rows with UTC timestamps. A rating you skip is stored as `NULL` and never as zero. [ANALYSIS.md](ANALYSIS.md) has the schema and example queries.
+- **Data.** Task periods, pauses and check-ins are separate rows with UTC timestamps. A rating you skip is stored as `NULL` and never as zero. [docs/DATA.md](docs/DATA.md) has the schema and example queries.
 - **Migrations.** The app backs up the database before it changes the schema.
-- **Timing.** The timer is separate from the interface and takes its clock as an argument, so a test can run a 30-minute cycle instantly.
+- **Timing.** The timer is separate from the interface and uses a monotonic clock, so changing the system time doesn't affect it.
 - **Sleep, lock and crashes.** Sleep pauses all tracking and locking the screen pauses timer tasks. After a crash, the session ends at the last saved heartbeat.
 - **Windows.** The app listens for sleep, lock and shutdown, runs from the tray and moves the floating timer back on screen if a monitor is gone.
-
-## How I built it
-
-I wrote the requirements, made the design calls and tested it every day. Codex wrote the code and the tests, and took screenshots of the running app to fix the UI. I used Git checkpoints so I could roll back a bad change. The first UI was rough, so I showed Codex a habit app I like and it built a new one from that.
-
-Every bug I found got a fix and a test, so each one was a line drawn in the sand. There are 66 unit tests and 7 scripts that check the Windows UI. These are three of the bugs.
-
-- **A task that ran overnight.** After a forced shutdown, History showed a task running into the next day. The app had used the next launch as the end of the task. I found it by comparing the timestamps with when I'd stopped working. Now the task ends at the last saved heartbeat.
-- **Yesterday's work in Today.** Some Today numbers included the day before while other views used calendar days. Now every number, chart and note in Today uses the same time range.
-- **A freeze on close.** Closing the dashboard while the timer was busy caused a deadlock between the UI thread and the timer controller. I had Codex change the shutdown order and add a test that closes a real window.
-
-Tests and screenshots check one part at a time. Sometimes every part worked and the flow still broke when I used the app, so I'd have Codex fix the flow and add tests for similar cases.
 
 ## Run it
 
@@ -114,13 +126,14 @@ focus_timer/
   ui/            dashboard and floating-timer HTML, CSS, JavaScript
 tests/           unit tests and WebView2 UI smoke scripts
 tools/           build, install, test, demo-data and screenshot scripts
-docs/            screenshots and detailed behavior notes
+docs/            screenshots, behavior rules, data guide and bug write-ups
 ```
 
 ## More detail
 
 - [docs/BEHAVIOR.md](docs/BEHAVIOR.md) has the exact rules for check-ins, predictions, history and the floating timer.
-- [ANALYSIS.md](ANALYSIS.md) has the database tables and example SQL.
+- [docs/DATA.md](docs/DATA.md) has the database tables and example SQL.
+- [docs/ITERATIONS.md](docs/ITERATIONS.md) has the three bugs in full.
 
 ## License
 

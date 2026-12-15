@@ -1,4 +1,4 @@
-# Focus Timer data guide
+# Shuchu data guide
 
 The database is `%LOCALAPPDATA%\FocusTimer\focus_timer.db`. Timestamps are ISO-8601 UTC strings; sessions and check-ins also retain the local offset and timezone label observed when written. Stable integer IDs connect tables.
 

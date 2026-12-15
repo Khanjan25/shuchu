@@ -64,4 +64,4 @@ These are the exact rules the app follows. The [README](../README.md) has the ov
 ## Data
 
 - Everything stays on your computer unless you move it. There's no account or telemetry.
-- Exports are CSV files and one JSONL file. [ANALYSIS.md](../ANALYSIS.md) has the schema.
+- Exports are CSV files and one JSONL file. [DATA.md](DATA.md) has the schema.
