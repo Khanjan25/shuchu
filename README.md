@@ -8,7 +8,7 @@ A local-first Windows focus timer that asks short questions while you work, so t
 
 ## Why I built it
 
-I wanted to understand where my time and focus were really going. Tracking only works if you keep doing it, and I kept forgetting to. So Shuchu does the remembering. On a set rhythm, and whenever I switch tasks, it asks a few quick questions: how focused I was, how hard the work felt, and what was distracting me. The timer never waits for an answer, and every prompt can be skipped.
+Shuchu is less a timer than a way to see my own work clearly. I wanted to know when I break from work, what pulls me off track, which work gives me energy and which drains it, and where time goes without my noticing. Tracking only works if you keep doing it, and I kept forgetting to. So Shuchu does the remembering. On a set rhythm, and whenever I switch tasks, it asks a few quick questions: how focused I was, how hard the work felt, and what was distracting me. The timer never waits for an answer, and every prompt can be skipped.
 
 After a few weeks the answers show patterns: which tasks I show up for, when my focus drops, and what pulls me away. I use those to plan around distractions instead of guessing. I use Shuchu every day.
 
@@ -33,6 +33,7 @@ After a few weeks the answers show patterns: which tasks I show up for, when my 
 - **Python core, web UI.** Timer logic, storage and analytics are standard-library Python. The interface is HTML, CSS and JavaScript rendered in WebView2 through [pywebview](https://pywebview.flowrl.com/), which keeps it sharp at any Windows display scale.
 - **Exact, analysis-friendly data.** Task periods, pauses, checkpoints and check-ins are stored as separate rows with UTC timestamps plus the local offset at the time. Unanswered ratings stay `NULL`, never zero. The schema is documented in [ANALYSIS.md](ANALYSIS.md) with example queries.
 - **Safe upgrades.** Schema migrations run in place, and a backup is written with SQLite's backup API before any migration.
+- **Testable timing.** Timer logic is separate from the interface and takes an injectable clock, so tests run a 30-minute cycle instantly. The live app measures elapsed time with a monotonic clock.
 - **Honest time.** Sleep pauses tracking. Screen lock pauses countdown tasks. After a crash, coverage ends at the last saved heartbeat instead of stretching to the next launch.
 - **Windows details.** Native hooks for sleep, wake, lock and shutdown. A tray icon and single-instance guard. Window positions are checked against the current monitor so the floating timer never opens off-screen.
 
@@ -40,7 +41,13 @@ After a few weeks the answers show patterns: which tasks I show up for, when my 
 
 I built Shuchu test-first with an AI coding agent (OpenAI Codex). The agent wrote code and tests, debugged, and took its own screenshots of the running app to fix layout problems. I set the direction, reviewed the work, and used Git checkpoints so any change could be rolled back. The first interface was rough, so I showed the agent a habit-tracking app I liked as a reference, and the design improved from there.
 
-One rule held throughout: every bug becomes a fix plus a test that keeps it fixed. The repository has 65 unit tests and 7 scripts that drive the real Windows UI.
+One rule held throughout: every bug becomes a fix plus a test, a line in the sand so the same bug can't come back. The repository has 65 unit tests and 7 scripts that drive the real Windows UI. A few bugs I found by using it every day:
+
+- **A task that ran overnight.** After a forced shutdown, History showed a task running into the next day, because recovery treated the next launch as the task's end. I caught it by comparing the timestamps with when I actually stopped. Recovery now ends at the last saved heartbeat.
+- **Two definitions of "today."** Some Today metrics included yesterday's activity while other views used calendar days. Now one shared time range drives every Today number, chart and note.
+- **A deadlock on close.** Closing the dashboard while the timer controller was busy locked the UI thread against the controller. The shutdown order was changed and a regression test drives the real close event.
+
+The biggest lesson: tests and screenshots check parts, but the experience is the whole flow, and every part can pass while the flow breaks. When that happened, I had the agent fix the flow and add tests for similar cases.
 
 ## Run it
 
