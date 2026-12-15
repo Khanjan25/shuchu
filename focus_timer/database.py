@@ -13,13 +13,11 @@ from .timeutil import local_context, local_day_bounds, parse_utc, utc_iso
 
 
 SCHEMA_VERSION = 6
-CORE_TASKS = ("Job Apps", "LeetCode", "ARENA", "Codex")
-CORE_TASK_COLORS = {
-    "Job Apps": "#ff6f7e",
-    "LeetCode": "#ffb44a",
-    "ARENA": "#a879ff",
-    "Codex": "#43d6a0",
-}
+# Placeholder names for a fresh install. People rename them to their own
+# recurring work in Settings; existing databases keep whatever names they have.
+CORE_TASKS = ("Task 1", "Task 2", "Task 3", "Task 4")
+CORE_COLORS = ("#ff6f7e", "#ffb44a", "#a879ff", "#43d6a0")
+CORE_TASK_COLORS = dict(zip(CORE_TASKS, CORE_COLORS))
 TASK_COLOR_PALETTE = (
     "#53a7ff", "#ef6bb3", "#56c8cb", "#fa8b5c", "#8f9bff",
     "#e76f8f", "#75c96b", "#d79bff", "#ffd166", "#5ed4e8",
@@ -187,6 +185,9 @@ class FocusDatabase:
         else:
             if row[0] < 2:
                 self.conn.execute("ALTER TABLE tasks ADD COLUMN color TEXT NOT NULL DEFAULT '#53a7ff'")
+                built_in = self.conn.execute("SELECT id FROM tasks WHERE built_in=1 ORDER BY id").fetchall()
+                for (task_id,), color in zip(built_in, CORE_COLORS):
+                    self.conn.execute("UPDATE tasks SET color=? WHERE id=?", (color, task_id))
             if row[0] < SCHEMA_VERSION:
                 self.conn.execute("UPDATE schema_meta SET version=?", (SCHEMA_VERSION,))
         now = utc_iso()
@@ -196,15 +197,12 @@ class FocusDatabase:
             self.conn.execute('ALTER TABLE check_ins ADD COLUMN distraction_id INTEGER REFERENCES distractions(id)')
         for name in ('Music', 'Past events', 'Phone', 'Idea'):
             self.conn.execute('INSERT OR IGNORE INTO distractions(name) VALUES (?)', (name,))
-        for name in CORE_TASKS:
-            self.conn.execute(
-                "INSERT OR IGNORE INTO tasks(name,task_group,built_in,color,created_at,updated_at) VALUES (?,?,?,?,?,?)",
-                (name, "Core", 1, CORE_TASK_COLORS[name], now, now),
-            )
-            self.conn.execute(
-                "UPDATE tasks SET color=? WHERE name=? AND built_in=1",
-                (CORE_TASK_COLORS[name], name),
-            )
+        if self.conn.execute("SELECT count(*) FROM tasks").fetchone()[0] == 0:
+            for name in CORE_TASKS:
+                self.conn.execute(
+                    "INSERT INTO tasks(name,task_group,built_in,color,created_at,updated_at) VALUES (?,?,?,?,?,?)",
+                    (name, "Core", 1, CORE_TASK_COLORS[name], now, now),
+                )
         self.conn.commit()
 
     def recover_open_session(self) -> None:
@@ -255,7 +253,7 @@ class FocusDatabase:
     @staticmethod
     def _valid_task_color(color: str) -> str:
         normalized = str(color or "").lower()
-        allowed = {candidate.lower(): candidate for candidate in TASK_COLOR_PALETTE}
+        allowed = {candidate.lower(): candidate for candidate in (*TASK_COLOR_PALETTE, *CORE_COLORS)}
         if normalized not in allowed:
             raise ValueError("Choose one of the available task colors.")
         return allowed[normalized]
@@ -283,9 +281,8 @@ class FocusDatabase:
         if not name:
             raise ValueError("Task name cannot be empty.")
         color = self._valid_task_color(color)
-        row = self.conn.execute("SELECT built_in FROM tasks WHERE id=?", (task_id,)).fetchone()
-        if not row or row[0]:
-            raise ValueError("Only custom tasks can be edited.")
+        if not self.conn.execute("SELECT 1 FROM tasks WHERE id=?", (task_id,)).fetchone():
+            raise ValueError("That task no longer exists.")
         self.conn.execute(
             "UPDATE tasks SET name=?,color=?,updated_at=? WHERE id=?",
             (name, color, utc_iso(), task_id),
@@ -296,9 +293,8 @@ class FocusDatabase:
         name = " ".join(name.split()).strip()
         if not name:
             raise ValueError("Task name cannot be empty.")
-        row = self.conn.execute("SELECT built_in FROM tasks WHERE id=?", (task_id,)).fetchone()
-        if not row or row[0]:
-            raise ValueError("Only custom tasks can be renamed.")
+        if not self.conn.execute("SELECT 1 FROM tasks WHERE id=?", (task_id,)).fetchone():
+            raise ValueError("That task no longer exists.")
         self.conn.execute("UPDATE tasks SET name=?,updated_at=? WHERE id=?", (name, utc_iso(), task_id))
         self.conn.commit()
 

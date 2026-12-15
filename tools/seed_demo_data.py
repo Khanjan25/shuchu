@@ -62,10 +62,12 @@ def seed(target: Path, days: int, rng: random.Random) -> Path:
         raise SystemExit(f"{db_path} already exists; choose an empty folder.")
     db = FocusDatabase(db_path)
     conn = db.conn
+    work = ["Job Apps", "LeetCode", "ARENA", "Codex"]
+    for task, name in zip(db.tasks(), work):  # rename the placeholder tasks
+        db.update_task(task["id"], name, task["color"])
     db.add_task("Break")
     conn.execute("UPDATE tasks SET timing_mode='stopwatch' WHERE name='Break'")
     tasks = {r["name"]: r["id"] for r in db.tasks()}
-    work = ["Job Apps", "LeetCode", "ARENA", "Codex"]
     offset, zone = local_context()
     now = datetime.now().astimezone()
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)

@@ -37,6 +37,8 @@ def main() -> None:
         assert controller.configured_interval_seconds == 2
         controller.start_session()
         assert controller.timer.running and controller.session_id
+        if controller.panel and controller.panel["mode"] == "prediction":
+            controller.dismiss_panel()  # the optional prediction opens first
 
         controller._checkpoint_due(rating_due=True)
         assert controller.panel and controller.panel["mode"] == "periodic"
@@ -56,6 +58,8 @@ def main() -> None:
         assert controller.panel and controller.panel["mode"] == "wrapup"
         controller.save_panel("Finished the planned slice.", None, None)
         assert db.conn.execute("SELECT count(*) FROM task_wrapups").fetchone()[0] == 1
+        if controller.panel and controller.panel["mode"] == "prediction":
+            controller.dismiss_panel()
 
         controller.resize_mini(244)
         assert (mini.width, mini.height) == (244, 244)

@@ -113,9 +113,9 @@ def main() -> None:
             assert metrics["selectedTask"] == "3"
             assert len(metrics["optionColors"]) == 5 and all(metrics["optionColors"])
             assert metrics["modalOpen"] and metrics["swatches"] == 20
-            assert metrics["customEditButtons"] == 1 and not metrics["overflow"]
+            assert metrics["customEditButtons"] == 5 and not metrics["overflow"]
             assert metrics["clockOnToday"] and not metrics["clockInHistory"]
-            assert metrics["sections"][:3] == ["Sessions", "Task share", "Task heatmaps"]
+            assert metrics["sections"][:4] == ["Sessions", "What I expected \u00b7 What happened", "Task share", "Task heatmaps"]
             assert metrics["cycleInTimer"] and metrics["graphs"] == 1
             assert metrics["dirtyRating"] == "17"
         except BaseException as exc:

@@ -72,7 +72,7 @@ def main():
             assert dash.evaluate_js("document.querySelector('#todayStats').textContent.includes('Rated effective time')")
             assert dash.evaluate_js("document.querySelector('#historyScatter')===null")
             assert dash.evaluate_js("document.querySelector('#shopWorkChart').querySelectorAll('.day-hover-target').length")>0
-            assert dash.evaluate_js("document.querySelector('#todayPieLegend').textContent.includes('Job Apps')")
+            assert dash.evaluate_js("document.querySelector('#todayPieLegend').textContent.includes('Task 1')")
             assert dash.evaluate_js("document.querySelector('#focusChart .chart-point').dataset.tip.includes('A useful observation')")
             dash.evaluate_js("setView('today')")
             print('history checked',flush=True)

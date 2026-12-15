@@ -27,6 +27,16 @@ class DatabaseTests(unittest.TestCase):
             {row["name"]: row["color"] for row in self.db.tasks()}, CORE_TASK_COLORS,
         )
 
+    def test_default_tasks_can_be_renamed_and_stay_renamed(self):
+        first = self.db.tasks()[0]
+        self.db.update_task(first["id"], "Job Apps", "#53a7ff")
+        path = self.db.path
+        self.db.close()
+        self.db = FocusDatabase(path)
+        names = [row["name"] for row in self.db.tasks()]
+        self.assertEqual(names, ["Job Apps", *CORE_TASKS[1:]])
+        self.assertEqual(self.db.tasks()[0]["color"], "#53a7ff")
+
     def test_custom_task_color_is_structured_and_editable(self):
         task_id = self.db.add_task("Research", TASK_COLOR_PALETTE[3])
         task = self.db.conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
@@ -57,7 +67,8 @@ class DatabaseTests(unittest.TestCase):
         migrated = FocusDatabase(path)
         try:
             row = migrated.conn.execute("SELECT color FROM tasks WHERE name='Job Apps'").fetchone()
-            self.assertEqual(row[0], CORE_TASK_COLORS["Job Apps"])
+            self.assertEqual(row[0], CORE_TASK_COLORS[CORE_TASKS[0]])
+            self.assertEqual([r[0] for r in migrated.conn.execute("SELECT name FROM tasks WHERE built_in=1")], ["Job Apps"])
             self.assertEqual(migrated.conn.execute("SELECT version FROM schema_meta").fetchone()[0], SCHEMA_VERSION)
             self.assertIsNotNone(migrated.conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name='history_revisions'"
@@ -184,8 +195,8 @@ class DatabaseTests(unittest.TestCase):
         sessions = self.db.history(note_type="Session")
         self.assertEqual(len(sessions), 1)
         self.assertEqual(sessions[0]["id"], sid)
-        self.assertEqual(sessions[0]["tasks"], "Job Apps")
-        self.assertNotIn("Job Apps", sessions[0]["note"])
+        self.assertEqual(sessions[0]["tasks"], CORE_TASKS[0])
+        self.assertNotIn(CORE_TASKS[0], sessions[0]["note"])
         self.assertIn("0 check-in(s)", sessions[0]["note"])
 
     def test_history_exposes_task_as_a_separate_column_for_every_note_type(self):
@@ -197,8 +208,8 @@ class DatabaseTests(unittest.TestCase):
         self.db.add_check_in(sid, start, end, "Worked across the handoff.", 4, 6)
         rows = self.db.history()
         self.assertTrue(all("tasks" in row for row in rows))
-        self.assertEqual(next(row for row in rows if row["type"] == "Task wrap-up")["tasks"], "Job Apps")
-        self.assertIn("LeetCode", next(row for row in rows if row["type"] == "Check-in")["tasks"])
+        self.assertEqual(next(row for row in rows if row["type"] == "Task wrap-up")["tasks"], CORE_TASKS[0])
+        self.assertIn(CORE_TASKS[1], next(row for row in rows if row["type"] == "Check-in")["tasks"])
 
     def test_task_time_analytics_subtracts_pauses_and_preserves_empty_days(self):
         sid = self.db.start_session(1800, 5400, 1)
@@ -216,7 +227,7 @@ class DatabaseTests(unittest.TestCase):
         )
         self.db.conn.commit()
         result = self.db.task_time_analytics("24h", "2026-09-01T16:00:00Z")
-        job_apps = next(task for task in result["tasks"] if task["name"] == "Job Apps")
+        job_apps = next(task for task in result["tasks"] if task["name"] == CORE_TASKS[0])
         self.assertEqual(job_apps["seconds"], 3000)
         self.assertEqual(sum(job_apps["days"].values()), 3000)
         self.assertEqual(result["heatmap_days"], 84)
@@ -230,7 +241,7 @@ class DatabaseTests(unittest.TestCase):
         self.db.end_session(sid)
         rows = self.db.session_history()
         self.assertEqual(len(rows), 1)
-        self.assertEqual([task["task_name"] for task in rows[0]["tasks"]], ["Job Apps", "LeetCode"])
+        self.assertEqual([task["task_name"] for task in rows[0]["tasks"]], [CORE_TASKS[0], CORE_TASKS[1]])
         self.assertEqual({note["kind"] for note in rows[0]["notes"]}, {"wrapup", "checkin"})
 
     def test_day_timeline_returns_task_arcs_and_excludes_pause(self):
