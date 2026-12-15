@@ -1,0 +1,112 @@
+"""Capture README screenshots from the real app running on synthetic data.
+
+    python tools/seed_demo_data.py .demo-data
+    python tools/capture_screenshots.py .demo-data docs/screenshots
+
+Windows only.
+"""
+from __future__ import annotations
+
+import os
+import sys
+import time
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+
+def main() -> None:
+    data, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
+    os.environ["FOCUS_TIMER_HOME"] = str(data)
+    out.mkdir(parents=True, exist_ok=True)
+    import ctypes
+    from ctypes import wintypes
+    import webview
+    from PIL import Image
+    user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
+    user32.GetWindowDC.restype = gdi32.CreateCompatibleDC.restype = ctypes.c_void_p
+    gdi32.CreateCompatibleBitmap.restype = ctypes.c_void_p
+    gdi32.CreateCompatibleDC.argtypes = [ctypes.c_void_p]
+    gdi32.CreateCompatibleBitmap.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
+    gdi32.SelectObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    gdi32.GetDIBits.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint]
+    gdi32.DeleteObject.argtypes = gdi32.DeleteDC.argtypes = [ctypes.c_void_p]
+    user32.PrintWindow.argtypes = [wintypes.HWND, ctypes.c_void_p, ctypes.c_uint]
+    user32.ReleaseDC.argtypes = [wintypes.HWND, ctypes.c_void_p]
+    from focus_timer import app
+
+    original_start = webview.start
+    errors: list[BaseException] = []
+
+    def grab(window, name: str, delay: float = 2.5) -> None:
+        # PrintWindow renders the window itself, so overlapping windows and
+        # desktop notifications never end up in the image.
+        time.sleep(delay)
+        hwnd = int(window.native.Handle.ToInt64())
+        rect = wintypes.RECT()
+        user32.GetWindowRect(hwnd, ctypes.byref(rect))
+        width, height = rect.right - rect.left, rect.bottom - rect.top
+        window_dc = user32.GetWindowDC(hwnd)
+        memory_dc = gdi32.CreateCompatibleDC(window_dc)
+        bitmap = gdi32.CreateCompatibleBitmap(window_dc, width, height)
+        gdi32.SelectObject(memory_dc, bitmap)
+        user32.PrintWindow(hwnd, memory_dc, 2)  # PW_RENDERFULLCONTENT
+        header = (ctypes.c_uint32 * 10)(40, width, (-height) & 0xFFFFFFFF, 1 | (32 << 16), 0, 0, 0, 0, 0, 0)
+        buffer = ctypes.create_string_buffer(width * height * 4)
+        gdi32.GetDIBits(memory_dc, bitmap, 0, height, buffer, header, 0)
+        gdi32.DeleteObject(bitmap)
+        gdi32.DeleteDC(memory_dc)
+        user32.ReleaseDC(hwnd, window_dc)
+        image = Image.frombuffer("RGB", (width, height), buffer, "raw", "BGRX", 0, 1)
+        scale = user32.GetDpiForWindow(hwnd) / 96
+        if str(window.native.WindowState) == "Maximized":  # trim the hidden resize border
+            border = round(8 * scale)
+            image = image.crop((border, border, width - border, height - border))
+        if scale > 1:  # README images at 1x keep the repository small
+            image = image.resize((round(image.width / scale), round(image.height / scale)), Image.LANCZOS)
+        image.save(out / f"{name}.png", optimize=True)
+        print("saved", out / f"{name}.png", image.size, flush=True)
+
+    def start(callback, **kwargs):
+        def run():
+            controller = callback.__self__
+            try:
+                callback()
+                for _ in range(100):
+                    if all(controller._ready.values()):
+                        break
+                    time.sleep(0.2)
+                dash = controller.dashboard
+                controller.current_task_id = 3
+                controller.start_session()
+                time.sleep(1)
+                controller.dismiss_panel()
+                controller.show_dashboard("today")
+                grab(dash, "today", 6)
+                dash.evaluate_js("document.querySelector('#todayNotes').closest('article').scrollIntoView({block:'start'})")
+                grab(dash, "today-insights")
+                dash.evaluate_js("setView('history')")
+                time.sleep(2)
+                dash.evaluate_js("document.querySelector('.history-rating-chart').scrollIntoView({block:'start'});"
+                                 "document.querySelectorAll('.daily-scroll').forEach(e=>e.scrollLeft=e.scrollWidth)")
+                grab(dash, "history")
+                controller.show_mini()
+                grab(controller.mini, "floating-timer")
+            except BaseException as exc:  # surface failures after the UI closes
+                import traceback
+                traceback.print_exc()
+                errors.append(exc)
+            finally:
+                controller.quit_app()
+        return original_start(run, **kwargs)
+
+    with patch.object(app, "SingleInstance", return_value=Mock(already_running=False)), \
+            patch.object(webview, "start", side_effect=start):
+        app.main()
+    if errors:
+        raise errors[0]
+
+
+if __name__ == "__main__":
+    main()
