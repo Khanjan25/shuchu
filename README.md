@@ -112,3 +112,7 @@ docs/            screenshots and detailed behavior notes
 
 - [docs/BEHAVIOR.md](docs/BEHAVIOR.md): exact rules for check-ins, predictions, the shop day, history ranges and window recovery.
 - [ANALYSIS.md](ANALYSIS.md): database tables and example SQL.
+
+## License
+
+[MIT](LICENSE)
