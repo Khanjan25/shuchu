@@ -1,6 +1,6 @@
 # Shuchu data guide
 
-The database is `%LOCALAPPDATA%\FocusTimer\focus_timer.db`. Timestamps are ISO-8601 UTC strings; sessions and check-ins also retain the local offset and timezone label observed when written. Stable integer IDs connect tables.
+The database is `%LOCALAPPDATA%\FocusTimer\focus_timer.db`. Timestamps are ISO-8601 strings in UTC. Sessions and check-ins also keep the local offset and timezone from when they were written. Tables link to each other by integer IDs that don't change.
 
 ## Main tables
 
@@ -10,19 +10,19 @@ The database is `%LOCALAPPDATA%\FocusTimer\focus_timer.db`. Timestamps are ISO-8
 | `tasks` | Core and custom task categories, including their stable UI `color` |
 | `task_segments` | Exact contiguous task periods within a session |
 | `timer_checkpoints` | Each due prompt, whether it was submitted/deferred/timed out, and response latency |
-| `check_ins` | Periodic observation windows, notes, focus 1–5, and difficulty 1–10 |
+| `check_ins` | Periodic observation windows, notes, focus from 1 to 5 and difficulty from 1 to 10 |
 | `task_wrapups` | Optional note about one exact outgoing task segment |
 | `pause_events` | Manual and sleep pauses, excluded from active countdowns |
 | `lifecycle_events` | App, sleep/wake, shutdown, and unexpected-recovery events |
 | `check_in_revisions` | Prior note/rating values retained after a History edit |
 | `history_revisions` | JSON before/after snapshots for session, task-period, and check-in corrections |
 | `settings` | Persisted app preferences as JSON values |
-| `distractions` | Editable distraction categories; referenced by nullable `check_ins.distraction_id` |
+| `distractions` | Editable distraction categories. `check_ins.distraction_id` points here and can be null |
 | `jots` | Unlimited separate thoughts with capture UTC time and task name/color snapshot |
 
-`settings.today_range` stores start hour and end hour or `present`. These are display filters only. Jots never reset a periodic check-in window. A pre-migration SQLite backup includes the WAL contents using SQLite's backup API.
+`settings.today_range` stores the start hour and the end hour, or `present`. It only filters what Today shows. A jot never resets the check-in window. Before a migration the app saves a backup through SQLite's backup API, so the backup includes what's still in the WAL.
 
-Ratings are nullable. An absent rating means “not recorded,” never zero. Task wrap-ups may overlap periodic check-in windows by design because they answer different questions.
+A missing rating means it wasn't recorded. It never means zero. A task wrap-up can cover the same time as a check-in because the two ask different questions.
 
 ## Example Python connection
 
@@ -92,43 +92,34 @@ GROUP BY utc_hour
 ORDER BY utc_hour;
 ```
 
-For local-calendar grouping with daylight-saving accuracy, parse UTC timestamps in Python and convert them with the intended local timezone before grouping.
+To group by local day or hour, convert the UTC timestamps to your timezone in Python first. That way daylight saving is handled correctly.
 
 ## Stopwatch tasks and shop days
 
-`tasks.timing_mode` is `timer` or `stopwatch`; task segments remain unchanged.
-`shop_days` stores `opened_at`, `closed_at`, `plan`, `opening_focus`,
-`expected_difficulty`, and a closure-time `summary_json` snapshot. Shop timestamps
-do not alter local calendar-day attribution. The summary's best focus period is
-inferred from rated check-in coverage; actual difficulty is an arithmetic mean
-of non-null check-in difficulty ratings within the shop interval. Later history
-edits do not rewrite a previously saved closure snapshot.
+`tasks.timing_mode` is `timer` or `stopwatch`. Both kinds store their time in `task_segments`.
+
+`shop_days` stores `opened_at`, `closed_at`, `plan`, `opening_focus`, `expected_difficulty` and `summary_json`, which is a summary saved when you close shop. Shop times don't change which calendar day your work counts toward. The best focus period in the summary comes from rated check-ins, and the actual difficulty is the average of the difficulty ratings while shop was open. Editing history later doesn't change a saved summary.
 
 ## Prediction and outcome
 
-`session_reflections` has at most one record per `task_segments.id`, linked by
-`segment_id`. A task stretch begins on Start or a task switch and ends on Stop,
-switch, shop closure or app lifecycle exit. Repeating timer checkpoints do not
-create extra stretches. Join `task_segments.session_id` to `tracking_sessions`
-for the parent tracking session; task name/color come from `tasks`.
+`session_reflections` has at most one row for each row in `task_segments`, linked by `segment_id`. A segment starts when you start or switch to a task. It ends when you stop, switch, close shop or quit the app. The timer starting a new cycle doesn't create a new segment. Join `task_segments.session_id` to `tracking_sessions` for the session, and `tasks` for the name and color.
 
-Prediction fields are `target` (up to 160 characters), `expected_discomfort`
-(1–10), and `prediction_saved_at` (UTC, saved before the stretch ends and within
-five minutes of its start). The original saved prediction cannot be overwritten.
-Outcome fields are `actual_discomfort` (1–10), `target_finished` (nullable 0/1),
-`feelings_json` (JSON array of selected labels), `other_feeling` (up to 40
-characters), `interrupted` (nullable 0/1), `interruption` and `response` (each up
-to 240 characters), and `outcome_saved_at` (UTC). Interruption details are stored
-only when `interrupted=1`. These columns represent one significant interruption,
-not a separate interruption table. Feeling labels: anxious, frustrated,
-inadequate, ashamed, bored, overwhelmed, left behind, other.
+| Column | What it stores |
+|---|---|
+| `target` | What you plan to finish, up to 160 characters |
+| `expected_discomfort` | 1 to 10 |
+| `prediction_saved_at` | UTC time, within five minutes of the start and before the segment ends |
+| `actual_discomfort` | 1 to 10 |
+| `target_finished` | 0, 1 or null |
+| `feelings_json` | JSON list of the feelings you picked |
+| `other_feeling` | Up to 40 characters |
+| `interrupted` | 0, 1 or null |
+| `interruption`, `response` | Up to 240 characters each, stored only when `interrupted` is 1 |
+| `outcome_saved_at` | UTC time |
 
-All unanswered values are NULL, including empty text and unselected feelings.
-A skipped prediction can have a saved outcome and vice versa. A fully skipped
-check creates no row. Do not interpret missing values as zero, No, or no emotion.
-Discomfort measures emotional discomfort (1 none / 5 moderate / 10 extreme),
-independent of focus and difficulty. Existing notes remain only in their existing
-tables; task-wrap-up notes refer to the same segment.
+The feelings to pick from are anxious, frustrated, inadequate, ashamed, bored, overwhelmed, left behind and other. Discomfort is emotional discomfort, where 1 is none, 5 is moderate and 10 is extreme. It's separate from focus and difficulty.
+
+A saved prediction can't be changed. You can skip the prediction and still save an outcome, or the other way around. If you skip both, there's no row. Anything you leave blank is null, so don't read it as zero or as a no.
 
 ```sql
 SELECT s.id AS segment_id, t.name, s.started_at, s.ended_at, r.target,
@@ -143,5 +134,4 @@ JOIN tasks t ON t.id=s.task_id
 ORDER BY s.started_at;
 ```
 
-The difference stays NULL unless both ratings exist. A negative difference means
-reported discomfort was lower than expected; it does not by itself establish why.
+The difference is null unless both ratings exist. A negative number means the task felt less uncomfortable than you expected, but it doesn't say why.

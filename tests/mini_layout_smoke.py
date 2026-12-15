@@ -84,10 +84,23 @@ def main() -> None:
       })
     """
 
+    def wait_for(condition: str) -> None:
+        """Poll the page, since resizes and state updates arrive at different speeds."""
+        for _ in range(100):
+            if window.evaluate_js(condition):
+                return
+            time.sleep(.1)
+        raise AssertionError(f"Timed out waiting for {condition}")
+
+    def wait_for_size(width: int, height: int) -> None:
+        wait_for(f"innerWidth==={width}&&innerHeight==={height}")
+
     def inspect() -> None:
         try:
             window.resize(DEFAULT_MINI_SIZE, DEFAULT_MINI_SIZE)
-            time.sleep(1)
+            # The page loads its first state after pywebview is ready.
+            wait_for("document.querySelectorAll('.task-option').length===5")
+            wait_for_size(DEFAULT_MINI_SIZE, DEFAULT_MINI_SIZE)
             before = json.loads(window.evaluate_js(compact_metrics_js))
             window.evaluate_js("window.__toggleIcon=document.querySelector('#miniToggle').firstElementChild;window.__openIcon=document.querySelector('#openDashboard').firstElementChild")
             window.evaluate_js(f"renderState({json.dumps(_state(paused=True))})")
@@ -126,7 +139,7 @@ def main() -> None:
                 "rating_due": True,
             }
             window.evaluate_js(f"renderState({json.dumps(_state(panel=panel))})")
-            time.sleep(.2)
+            wait_for_size(CHECKIN_WIDTH, CHECKIN_HEIGHT)
             checkin = json.loads(window.evaluate_js(checkin_metrics_js))
             assert not checkin["overflow"]
             assert not checkin["optional"]
@@ -136,12 +149,12 @@ def main() -> None:
 
             window.evaluate_js(f"renderState({json.dumps(_state())})")
             window.resize(DEFAULT_MINI_SIZE, DEFAULT_MINI_SIZE)
-            time.sleep(.15)
+            wait_for_size(DEFAULT_MINI_SIZE, DEFAULT_MINI_SIZE)
             assert apply_rounded_window(window)
             window.resize(CHECKIN_WIDTH, CHECKIN_SIMPLE_HEIGHT)
             panel["rating_due"] = False
             window.evaluate_js(f"renderState({json.dumps(_state(panel=panel))})")
-            time.sleep(.3)
+            wait_for_size(CHECKIN_WIDTH, CHECKIN_SIMPLE_HEIGHT)
             assert apply_rounded_window(window)
             simple = json.loads(window.evaluate_js(checkin_metrics_js))
             assert simple["viewport"] == [CHECKIN_WIDTH, CHECKIN_SIMPLE_HEIGHT]
